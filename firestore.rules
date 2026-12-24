@@ -1,0 +1,29 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Each account can read and write only its own single character.
+    match /characters/{userId} {
+      function mine() { return request.auth != null && request.auth.uid == userId; }
+      function data() { return request.resource.data; }
+
+      allow read: if mine();
+      allow create: if mine()
+        && data().keys().hasOnly(['name', 'appearance', 'level'])
+        && data().name is string
+        && data().name.matches('^[A-Za-z0-9][A-Za-z0-9 _-]{1,14}[A-Za-z0-9]$')
+        && data().appearance is map && data().appearance.size() <= 12
+        && data().level == 1;
+      // Saving: name and look cannot change, level cannot drop or leap, gold has limits.
+      allow update: if mine()
+        && data().keys().hasOnly(['name', 'appearance', 'level', 'save'])
+        && data().name == resource.data.name
+        && data().appearance == resource.data.appearance
+        && data().level is int && data().level >= resource.data.level
+        && data().level <= resource.data.level + 5 && data().level <= 100
+        && data().save is map && data().save.size() <= 16
+        && data().save.gold is int && data().save.gold >= 0 && data().save.gold <= 10000000
+        && data().save.bag is map && data().save.bag.size() <= 100;
+      // No delete.
+    }
+  }
+}

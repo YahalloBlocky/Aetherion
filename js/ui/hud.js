@@ -1,0 +1,60 @@
+// Portrait, HP / MP / EXP bars and the minimap.
+Aether.hud = {
+  init(map) {
+    const $ = id => document.getElementById(id);
+    this.mpBar = $('mp-bar'); this.mpText = $('mp-text');
+    this.mini = $('minimap');
+    this.map = map;
+    // The map background is drawn once and reused.
+    const [base, g] = Aether.art.canvas(this.mini.width, this.mini.height);
+    const sx = base.width / map.pixelWidth, sy = base.height / map.pixelHeight;
+    g.drawImage(map.picture, 0, 0, base.width, base.height);
+    for (const o of map.objects) g.drawImage(o.image, o.x * sx, o.y * sy, o.image.width * sx, o.image.height * sy);
+    this.base = base;
+  },
+
+  setCharacter(character) {
+    document.getElementById('hud-name').textContent = character.name;
+    document.getElementById('hud-level').textContent = 'Lv. ' + character.level;
+    const g = document.getElementById('portrait').getContext('2d');
+    g.imageSmoothingEnabled = false;
+    g.clearRect(0, 0, 16, 14);
+    g.drawImage(Aether.sprites.frame(character.appearance, 'down', 0), 0, 0);
+  },
+
+  draw(player, others) {
+    const hp = Math.ceil(player.hp);
+    if (hp !== this.lastHp || player.maxHp !== this.lastMaxHp) {
+      this.lastHp = hp; this.lastMaxHp = player.maxHp;
+      document.getElementById('hp-bar').style.width = (hp / player.maxHp * 100) + '%';
+      document.getElementById('hp-text').textContent = hp + ' / ' + player.maxHp;
+    }
+    const P = Aether.progress;
+    const stm = Math.round(player.stamina / player.maxStamina * 100);
+    if (stm !== this.lastStm) { this.lastStm = stm; document.getElementById('stm-bar').style.width = stm + '%'; }
+    if (P.data) {
+      const exp = P.level >= P.MAX_LEVEL ? 100 : Math.floor(P.data.exp / P.expNeeded() * 100);
+      if (exp !== this.lastExp) {
+        this.lastExp = exp;
+        document.getElementById('xp-bar').style.width = exp + '%';
+        document.getElementById('xp-text').textContent = 'EXP ' + exp + '%';
+      }
+    }
+    const mp = Math.floor(Aether.combat.mp);
+    if (mp !== this.lastMp || Aether.combat.MAX_MP !== this.lastMaxMp) {
+      this.lastMaxMp = Aether.combat.MAX_MP;
+      this.lastMp = mp;
+      this.mpBar.style.width = (mp / Aether.combat.MAX_MP * 100) + '%';
+      this.mpText.textContent = mp + ' / ' + Aether.combat.MAX_MP;
+    }
+    const g = this.mini.getContext('2d');
+    const sx = this.mini.width / this.map.pixelWidth, sy = this.mini.height / this.map.pixelHeight;
+    g.drawImage(this.base, 0, 0);
+    const dot = (p, color) => {
+      g.fillStyle = '#000'; g.fillRect(p.x * sx - 4, p.y * sy - 4, 8, 8);
+      g.fillStyle = color; g.fillRect(p.x * sx - 3, p.y * sy - 3, 6, 6);
+    };
+    for (const o of others.values()) if (o.ready) dot(o, '#ffd34d');
+    dot(player, '#4fc3ff');
+  }
+};

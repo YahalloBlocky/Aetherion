@@ -1,0 +1,118 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<title>Aetherion</title>
+<link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+<canvas id="game"></canvas>
+<canvas id="labels"></canvas>
+<div id="title-tag">
+  <canvas id="portrait" width="16" height="14"></canvas>
+  <div class="bars">
+    <div class="who"><b id="hud-level">Lv. 1</b> <span id="hud-name">Aetherion</span></div>
+    <div class="bar hp"><i id="hp-bar" style="width:100%"></i><em>HP <span id="hp-text">100 / 100</span></em></div>
+    <div class="bar mp"><i id="mp-bar" style="width:100%"></i><em>MP <span id="mp-text">100 / 100</span></em></div>
+    <div class="bar stm"><i id="stm-bar" style="width:100%"></i><em>STAMINA</em></div>
+    <div class="bar xp"><i id="xp-bar" style="width:0%"></i><em id="xp-text">EXP 0%</em></div>
+  </div>
+  <span id="net-status"></span>
+</div>
+<div id="map-box"><div>Linden Village</div><canvas id="minimap" width="192" height="141"></canvas></div>
+<button id="menu-btn" type="button">Menu</button>
+
+<section id="screen-loading" class="screen">
+  <div class="panel"><h1>Aetherion</h1><p id="loading-text">Loading...</p><button type="button" id="retry-btn" hidden>Try again</button></div>
+</section>
+<section id="screen-auth" class="screen" hidden>
+  <form id="auth-form" class="panel">
+    <h1>Aetherion</h1>
+    <div id="online-fields">
+      <label for="email">Email</label><input id="email" type="email" autocomplete="email">
+      <label for="password">Password</label><input id="password" type="password" autocomplete="current-password">
+      <button type="submit">Log in</button>
+      <button type="button" id="register-btn">Create account</button>
+      <button type="button" id="forgot-btn" class="link">Forgot password</button>
+    </div>
+    <p id="setup-note" hidden>Online accounts are not set up yet. Guest characters stay on this device only.</p>
+    <button type="button" id="guest-btn">Play as guest</button>
+    <p id="auth-msg" role="status"></p>
+  </form>
+</section>
+<section id="screen-create" class="screen" hidden>
+  <form id="create-form" class="panel wide">
+    <div class="preview-side">
+      <h1>New adventurer</h1>
+      <canvas id="preview" width="16" height="22"></canvas>
+      <div class="row"><button type="button" id="turn-btn">Turn</button><button type="button" id="random-btn">Random</button></div>
+      <label for="char-name">Character name</label><input id="char-name" maxlength="16" autocomplete="off">
+      <p id="create-msg" role="status"></p>
+      <button type="submit">Enter Aetheria</button>
+      <button type="button" id="back-btn" class="link">Back</button>
+    </div>
+    <div id="options"></div>
+  </form>
+</section>
+<div id="hint"></div>
+<div id="stick-move" class="stick" hidden><i></i></div>
+<div id="stick-aim" class="stick aim" hidden><i></i></div>
+<button id="jump-btn" class="act" type="button"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l8 9h-5v9H9v-9H4z"/></svg><span>Jump</span></button>
+<button id="dodge-btn" class="act" type="button"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M13 3a2 2 0 110 4 2 2 0 010-4zM9 8h5l2 4 4 1-1 2-5-1-1-2-2 4 3 3v5h-2v-4l-4-4 2-5-2 1-1 3-2-1 2-4zM2 17h6v2H2z"/></svg><span>Dodge</span><em></em></button>
+<button id="attack-btn" class="act" type="button"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 2l2 2-11 13-2-2zM6 13l5 5-2 2-2-1-3 3-2-2 3-3-1-2z"/></svg><span>Attack</span></button>
+<button id="skill-0" class="act skill" type="button" aria-label="Frost Lance"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M21 3l-4 11-2-3-9 10-3-3 10-9-3-2z"/></svg><em></em><b></b><kbd>1</kbd></button>
+<button id="skill-1" class="act skill" type="button" aria-label="Ember Burst"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M13 2c1 5 7 7 7 13a8 7 0 01-16 0c0-3 2-5 3-7 1 2 2 3 3 3 0-4 1-6 3-9z"/></svg><em></em><b></b><kbd>2</kbd></button>
+<button id="skill-2" class="act skill" type="button" aria-label="Arc Nova"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 1l2.5 7.5L22 6l-5 6 5 6-7.500-2.500L12 23l-2.500-7.500L2 18l5-6-5-6 7.500 2.500z"/></svg><em></em><b></b><kbd>3</kbd></button>
+<div id="death" hidden><b>You fell</b><span id="death-count"></span></div>
+<div id="cancel-zone" hidden>✕ Cancel</div>
+<div id="panel" hidden>
+  <div id="panel-tabs" class="chips"></div>
+  <div id="panel-body"></div>
+</div>
+<div id="menu" hidden>
+  <div class="panel">
+    <h1>Menu</h1>
+    <button type="button" id="resume-btn">Resume</button>
+    <label><input type="checkbox" id="debug-toggle"> Show collision boxes and FPS</label>
+    <div class="chips"><button type="button" data-open="status">Status</button><button type="button" data-open="inventory">Inventory</button><button type="button" data-open="equipment">Equipment</button><button type="button" data-open="skills">Skills</button></div>
+    <button type="button" id="save-btn">Save Game</button>
+    <p id="save-msg" role="status"></p>
+    <label><input type="checkbox" id="fingers-toggle"> Show fingers detected</label>
+    <button type="button" id="reset-btn">Return to village square</button>
+    <button type="button" id="fullscreen-btn">Fullscreen</button>
+    <button type="button" id="logout-btn">Log out</button>
+    <p>Move: WASD / arrows (Shift to walk)<br>Aim: mouse · Attack: left click · Skills: hold 1-3, release<br>Dodge: Space · Jump: F<br>Phone: drag a skill to aim, release to cast</p>
+  </div>
+</div>
+<!-- Order matters: each file uses the ones above it. -->
+<script src="js/config.js"></script>
+<script src="js/firebase-config.js"></script>
+<script src="js/net/firebase.js"></script>
+<script src="js/account/accounts.js"></script>
+<script src="js/account/characters.js"></script>
+<script src="js/net/multiplayer.js"></script>
+<script src="js/engine/pointers.js"></script>
+<script src="js/engine/input.js"></script>
+<script src="js/engine/touch.js"></script>
+<script src="js/engine/camera.js"></script>
+<script src="js/world/tiles.js"></script>
+<script src="js/world/map.js"></script>
+<script src="js/world/practice.js"></script>
+<script src="js/entities/sprites.js"></script>
+<script src="js/entities/player.js"></script>
+<script src="js/combat/data.js"></script>
+<script src="js/combat/combat.js"></script>
+<script src="js/monsters/data.js"></script>
+<script src="js/monsters/monsters.js"></script>
+<script src="js/progress/items.js"></script>
+<script src="js/progress/progress.js"></script>
+<script src="js/progress/save.js"></script>
+<script src="js/ui/panel.js"></script>
+<script src="js/ui/controls.js"></script>
+<script src="js/ui/hud.js"></script>
+<script src="js/ui/menu.js"></script>
+<script src="js/ui/screens.js"></script>
+<script src="js/main.js"></script>
+</body>
+</html>
