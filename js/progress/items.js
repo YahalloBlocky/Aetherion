@@ -20,8 +20,15 @@
   add('pelt_legs', 'Pelt Leggings', 'legs', 'uncommon', 24, 'Warm ashmane fur.', { level: 4, stats: { def: 3, agi: 2 }, color: '#6e6a78' });
   add('ash_boots', 'Ash Boots', 'feet', 'rare', 45, 'Light as a wolf step.', { level: 6, stats: { def: 2, agi: 6 }, color: '#b9b6c4' });
   add('dew_ring', 'Dewdrop Ring', 'accessory', 'uncommon', 30, 'Cool to the touch.', { stats: { mp: 20, mdef: 3 } });
-  add('thorn_charm', 'Thornback Charm', 'accessory', 'legendary', 500, 'Proof you outlasted the old one.', { level: 8, stats: { hp: 60, def: 6, tec: 5 } });
+  add('thorn_charm', 'Thornback Charm', 'accessory', 'legendary', 500, 'Proof you outlasted the old one.', { level: 8, stats: { hp: 60, def: 6, luk: 5 } });
 
+  add('ore_blade', 'Stonehelm Blade', 'weapon', 'epic', 260, 'Forged from golem iron.', { weapon: 'sword', level: 12, stats: { atk: 18, def: 4 } });
+  add('void_blade', 'Voidwing Edge', 'weapon', 'mythical', 2000, 'It hums when something watches.', { weapon: 'sword', level: 10, stats: { atk: 30, matk: 20, tec: 8 } });
+  add('stone_ring', 'Stoneheart Ring', 'accessory', 'rare', 70, 'Heavy and steady.', { level: 6, stats: { def: 6, hp: 30 } });
+  add('void_scale', 'Void Scale', 'material', 'legendary', 300, 'Cold as the space between stars.');
+  add('iron_ore', 'Iron Ore', 'material', 'uncommon', 8, 'Dense and dark.');
+  add('shell', 'Tide Shell', 'material', 'common', 5, 'You can hear water in it.');
+  add('spirit_antler', 'Spirit Antler', 'material', 'epic', 200, 'Still glowing.');
   add('potion', 'Healing Draught', 'consumable', 'common', 4, 'Restores 45 HP.', { heal: 45 });
   add('ether', 'Mana Draught', 'consumable', 'common', 5, 'Restores 40 MP.', { mana: 40 });
   add('slime_dew', 'Slime Dew', 'material', 'common', 2, 'Sticky and bright.');

@@ -1,17 +1,20 @@
-// Shows other players, using Firebase Realtime Database.
-//
-//   rooms/<map>/players/<id>  name, look and session. Written once on joining.
-//   rooms/<map>/moves/<id>    "x,y,aim,jumps,dodges". Sent only when it changes.
-//
-// Keeping the two apart means the big part is downloaded once, and the part that
-// changes often stays tiny. That matters on the 10 GB a month free plan.
+// Players and monsters on the same map, using Firebase Realtime Database.
+//   rooms/<map>/players/<id>  name, look, session (written when joining)
+//   rooms/<map>/moves/<id>    "x,y,aim,..." only when it changes
+//   rooms/<map>/host          which player runs the monsters
+//   rooms/<map>/mon           monster states, only while someone else is here
+//   rooms/<map>/hits          damage other players deal, read by the host
 Aether.multiplayer = {
-  SEND_EVERY: 200,   // milliseconds: at most 5 updates a second
+  SEND_EVERY: 200,   // at most 5 updates a second
   DELAY: 280,        // others are drawn this far in the past, so motion is smooth
   map: 'linden',
   others: new Map(),
   status: 'off',
   active: false,
+  hostId: null,
+  listeners: [],
+
+  isHost() { return !this.active || !this.hostId || this.hostId === this.id; },
 
   join(userId, character, player) {
     this.onStatus = this.onStatus || (() => {});
@@ -21,81 +24,134 @@ Aether.multiplayer = {
     this.session = Math.random().toString(36).slice(2, 10);
     this.profile = { n: character.name, a: JSON.stringify(character.appearance), s: this.session };
     this.player = player;
-    this.lastSent = ''; this.lastTime = 0;
-
-    const db = firebase.database(), room = db.ref('rooms/' + this.map);
-    this.mine = room.child('players/' + userId);
-    this.myMove = room.child('moves/' + userId);
+    this.db = firebase.database();
     this.active = true;
     this.setStatus('Connecting...');
-    const fail = () => this.setStatus('Multiplayer unavailable');
-
     // Runs on first connect and again after every reconnect.
-    db.ref('.info/connected').on('value', async snap => {
+    this.db.ref('.info/connected').on('value', snap => {
       this.connected = snap.val() === true;
       if (!this.active) return;
       if (!this.connected) return this.setStatus(this.everConnected ? 'Reconnecting...' : 'Connecting...');
-      try {
-        // First tell the server to remove us if the connection drops, then appear.
-        // (The server handles these in order, so we only wait for them at the end.)
-        const cleanUp = Promise.all([this.mine.onDisconnect().remove(), this.myMove.onDisconnect().remove()]);
-        this.lastSent = '';
-        await this.mine.set(this.profile);
-        this.send(true);
-        await cleanUp;
-        this.everConnected = true;
-        this.setStatus('Online');
-      } catch (error) { console.warn(error); fail(); }
+      this.enterRoom(this.map);
+      Aether.social.connected();
     });
-    setTimeout(() => { if (this.active && !this.connected) fail(); }, 12000);
+    setTimeout(() => { if (this.active && !this.everConnected) this.fail(); }, 12000);
+  },
+  fail(error) { if (error) console.warn(error); this.setStatus('Multiplayer unavailable'); },
 
-    // If this account opens in another tab or device, the newest one wins.
-    this.mine.on('value', snap => {
+  watch(ref, event, handler) {
+    ref.on(event, handler, e => this.fail(e));
+    this.listeners.push(() => ref.off(event, handler));
+  },
+
+  // Leave the current map's room and join another one.
+  async goTo(map) {
+    if (map === this.map && this.room) return;
+    if (!this.active) { this.map = map; return; }
+    this.exitRoom();
+    this.map = map;
+    if (this.connected) this.enterRoom(map);
+  },
+
+  exitRoom() {
+    for (const off of this.listeners.splice(0)) off();
+    this.others.clear();
+    if (!this.room) return;
+    for (const ref of [this.mine, this.myMove]) { ref.onDisconnect().cancel(); ref.remove().catch(() => {}); }
+    if (this.hostId === this.id) {
+      this.room.child('host').onDisconnect().cancel(); this.room.child('mon').onDisconnect().cancel();
+      this.room.child('mon').remove().catch(() => {}); this.room.child('host').remove().catch(() => {});
+    }
+    this.room = null; this.hostId = null;
+  },
+
+  async enterRoom(map) {
+    for (const off of this.listeners.splice(0)) off();
+    this.others.clear(); this.pendingMoves = new Map(); this.lastSent = ''; this.lastMon = ''; this.hostId = null;
+    const room = this.room = this.db.ref('rooms/' + map);
+    this.mine = room.child('players/' + this.id);
+    this.myMove = room.child('moves/' + this.id);
+    try {
+      const cleanUp = Promise.all([this.mine.onDisconnect().remove(), this.myMove.onDisconnect().remove()]);
+      await this.mine.set(this.profile);
+      if (this.room !== room) return;
+      this.send(true);
+      await cleanUp;
+    } catch (error) { return this.fail(error); }
+    if (this.room !== room) return;
+    this.everConnected = true;
+    this.setStatus('Online');
+
+    // If this account opens somewhere else, the newest one wins.
+    this.watch(this.mine, 'value', snap => {
       const value = snap.val();
-      if (!this.active) return;
       if (value && value.s !== this.session) {
         this.active = false;
-        Aether.save.blocked = true; // the other window owns the save now
-        this.mine.onDisconnect().cancel();
-        this.myMove.onDisconnect().cancel();
+        Aether.save.blocked = true;
+        for (const off of this.listeners.splice(0)) off();
+        this.mine.onDisconnect().cancel(); this.myMove.onDisconnect().cancel();
         this.others.clear();
         this.setStatus('Opened elsewhere. Reload to play here.');
       }
     });
-
     const players = room.child('players'), moves = room.child('moves');
-    players.on('child_added', s => this.addOther(s.key, s.val()), fail);
-    players.on('child_changed', s => this.addOther(s.key, s.val()));
-    players.on('child_removed', s => { this.others.delete(s.key); this.refresh(); });
-    this.pendingMoves = new Map();
+    this.watch(players, 'child_added', s => this.addOther(s.key, s.val()));
+    this.watch(players, 'child_changed', s => this.addOther(s.key, s.val()));
+    this.watch(players, 'child_removed', s => { this.others.delete(s.key); this.refresh(); });
     const move = s => this.receive(s.key, s.val());
-    moves.on('child_added', move, fail);
-    moves.on('child_changed', move);
+    this.watch(moves, 'child_added', move);
+    this.watch(moves, 'child_changed', move);
+
+    // Monsters: the first player in becomes host. If the host leaves, someone takes over.
+    const host = room.child('host');
+    this.watch(host, 'value', async snap => {
+      const value = snap.val();
+      if (!value) return host.transaction(current => current || this.id).catch(() => {});
+      const had = this.hostId;
+      this.hostId = value;
+      if (value === this.id && had !== this.id) {
+        host.onDisconnect().remove();
+        room.child('mon').onDisconnect().remove();
+        this.lastMon = '';
+        const hits = room.child('hits');
+        this.watch(hits, 'child_added', s => {
+          const hit = s.val(), m = Aether.monsters.list[hit.i];
+          if (m && hit.d > 0 && hit.d < 2000) Aether.monsters.apply(m, hit.d);
+          s.ref.remove();
+        });
+      }
+    });
+    this.watch(room.child('mon'), 'value', s => { if (!this.isHost() && s.val()) Aether.monsters.unpack(s.val()); });
+    Aether.social.watchRoom(room);
   },
+
+  sendHit(i, d) { if (this.room) this.room.child('hits').push({ i, d, by: this.id }).catch(() => {}); },
 
   updateLook(look) {
     if (!this.active) return;
     const a = JSON.stringify(look);
     if (a === this.profile.a) return;
     this.profile.a = a;
-    this.mine.set(this.profile).catch(() => {});
+    if (this.mine) this.mine.set(this.profile).catch(() => {});
   },
 
   async leave() {
     if (!this.active) return;
+    await Aether.social.leave();
+    this.exitRoom();
     this.active = false;
-    try { await Promise.all([this.mine.remove(), this.myMove.remove()]); } catch { /* server cleans up */ }
   },
 
   setStatus(text) { this.status = text; this.refresh(); },
   refresh() { if (this.onStatus) this.onStatus(this.status, this.others.size); },
 
   addOther(id, data) {
-    if (!this.active || id === this.id || !data) return;
+    if (id === this.id || !data) return;
     let look = {};
     try { look = JSON.parse(data.a); } catch { /* use the default look */ }
     const old = this.others.get(id);
     const other = new Aether.Player(0, 0, Aether.characters.cleanLook(look));
+    other.id = id;
     other.name = String(data.n).slice(0, 16);
     other.snapshots = old ? old.snapshots : [];
     other.ready = false;
@@ -110,26 +166,32 @@ Aether.multiplayer = {
     const other = this.others.get(id);
     if (!other) return;
     const parts = String(text).split(',');
-    const [x, y, aim, jumps, dodges, casts, , castAim, tx, ty] = parts.map(Number);
+    const [x, y, aim, jumps, dodges, casts, , castAim, tx, ty, alive] = parts.map(Number);
     if (![x, y, aim, jumps, dodges, casts, castAim, tx, ty].every(Number.isFinite)) return;
     const now = performance.now(), list = other.snapshots, last = list[list.length - 1];
-    // After standing still, don't slide slowly from the old spot: hold it until just before now.
     if (last && now - last.time > 400) list.push({ ...last, time: now - this.SEND_EVERY });
-    list.push({ time: now, x, y, aim: aim * Math.PI / 180, jumps, dodges,
+    list.push({ time: now, x, y, aim: aim * Math.PI / 180, jumps, dodges, alive: alive !== 0,
       casts, kind: parts[6], castAim: castAim * Math.PI / 180, tx, ty });
     if (list.length > 12) list.shift();
   },
 
-  // Called every frame: send our own movement if it changed.
+  // Called every frame: send what changed.
   send(now) {
-    if (!this.active || !this.connected) return;
+    if (!this.active || !this.connected || !this.mine) return;
     const p = this.player, time = performance.now();
-    const degrees = Math.round(p.aim * 180 / Math.PI / 5) * 5;
     const c = Aether.combat.last;
-    const text = [Math.round(p.x), Math.round(p.y), degrees, p.jumps, p.dodges, c.n, c.kind, c.deg, c.x, c.y].join(',');
-    if (text === this.lastSent || (!now && time - this.lastTime < this.SEND_EVERY)) return;
-    this.lastSent = text; this.lastTime = time;
-    this.myMove.set(text).catch(() => this.setStatus('Multiplayer unavailable'));
+    if (now || time - this.lastTime >= this.SEND_EVERY || !this.lastTime) {
+      const degrees = Math.round(p.aim * 180 / Math.PI / 5) * 5;
+      const text = [Math.round(p.x), Math.round(p.y), degrees, p.jumps, p.dodges, c.n, c.kind, c.deg, c.x, c.y, p.alive ? 1 : 0].join(',');
+      if (text !== this.lastSent) {
+        this.lastSent = text; this.lastTime = time;
+        this.myMove.set(text).catch(e => this.fail(e));
+      }
+    }
+    if (this.hostId === this.id && this.others.size && time - (this.monTime || 0) >= this.SEND_EVERY) {
+      const mon = Aether.monsters.pack();
+      if (mon && mon !== this.lastMon) { this.lastMon = mon; this.monTime = time; this.room.child('mon').set(mon).catch(() => {}); }
+    }
   },
 
   // Called every frame: move the other players between the positions received.
@@ -144,16 +206,13 @@ Aether.multiplayer = {
       const x = a.x + (b.x - a.x) * t, y = a.y + (b.y - a.y) * t;
       const moved = o.ready ? Math.hypot(x - o.x, y - o.y) : 0;
       o.walkDistance = moved > 0.05 && moved < 40 ? o.walkDistance + moved : 0;
-      o.x = x; o.y = y; o.aim = a.aim;
+      o.x = x; o.y = y; o.aim = a.aim; o.alive = a.alive;
       const cos = Math.cos(o.aim), sin = Math.sin(o.aim);
       o.facing = Math.abs(cos) > Math.abs(sin) ? (cos > 0 ? 'right' : 'left') : (sin > 0 ? 'down' : 'up');
-
-      // A higher counter means they jumped or dodged: replay it here.
       if (o.ready && a.jumps > o.seenJumps) o.jumpTime = 0.0001;
       if (o.ready && a.dodges > o.seenDodges) o.dodgeLeft = C.DODGE_TIME;
       if (o.ready && a.casts > o.seenCasts) Aether.combat.spawn(a.kind, o.x, o.y, a.castAim, a.tx, a.ty, false);
-      o.seenCasts = a.casts;
-      o.seenJumps = a.jumps; o.seenDodges = a.dodges; o.ready = true;
+      o.seenCasts = a.casts; o.seenJumps = a.jumps; o.seenDodges = a.dodges; o.ready = true;
       if (o.jumpTime) {
         o.jumpTime += dt;
         const k = o.jumpTime / C.JUMP_TIME;

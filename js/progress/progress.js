@@ -2,16 +2,17 @@
 Aether.progress = {
   MAX_LEVEL: 100,
   SLOTS: ['weapon', 'head', 'chest', 'legs', 'feet', 'accessory'],
-  STATS: ['hp', 'mp', 'stm', 'str', 'dex', 'agi', 'vit', 'tec'], // what you spend points on
-  SHOWN: ['hp', 'mp', 'stm', 'str', 'dex', 'agi', 'vit', 'tec', 'atk', 'def', 'matk', 'mdef'],
-  NAMES: { hp: 'Health Points', mp: 'Magic Points', stm: 'Stamina', str: 'Strength', dex: 'Dexterity', agi: 'Agility', vit: 'Vitality', tec: 'Technique' },
+  STATS: ['hp', 'mp', 'stm', 'str', 'dex', 'agi', 'vit', 'tec', 'luk'], // what you spend points on
+  SHOWN: ['hp', 'mp', 'stm', 'str', 'dex', 'agi', 'vit', 'tec', 'luk', 'atk', 'def', 'matk', 'mdef'],
+  NAMES: { hp: 'Health Points', mp: 'Magic Points', stm: 'Stamina', str: 'Strength', dex: 'Dexterity', agi: 'Agility', vit: 'Vitality', tec: 'Technique', luk: 'Luck' },
   HELP: { hp: '+10 max HP', mp: '+6 max MP and stronger magic', stm: '+5 stamina for dodging and jumping', str: 'melee damage',
-    dex: 'attack speed, and damage with bows and knives', agi: 'movement and dodge speed', vit: 'takes less damage, heals faster', tec: 'critical chance and critical damage' },
+    dex: 'attack speed, and damage with bows and knives', agi: 'movement and dodge speed', vit: 'takes less damage, heals faster', tec: 'critical chance and critical damage', luk: 'better item drops and more gold' },
 
   newData() {
     return { exp: 0, statPoints: 0, skillPoints: 0, points: {}, gold: 0,
       bag: { sword: 1, bow: 1, staff: 1, daggers: 1, mace: 1, spear: 1, bulwark: 1, potion: 3, ether: 2 },
-      equip: {}, skills: { lance: 1, burst: 1, nova: 1 }, mastery: {}, hp: 100, mp: 100 };
+      equip: {}, skills: { lance: 1, burst: 1, nova: 1 }, mastery: {}, hp: 100, mp: 100,
+      quests: {}, seen: {}, beast: {}, inn: 'linden', mark: false };
   },
 
   // Rebuilds a save from stored data, ignoring anything unknown or out of range.
@@ -35,6 +36,13 @@ Aether.progress = {
     }
     for (const id in d.skills) d.skills[id] = Math.max(1, whole(raw.skills && raw.skills[id], 5, 1));
     for (const w in Aether.CLASS_BY_WEAPON) if (raw.mastery && raw.mastery[w]) d.mastery[w] = whole(raw.mastery[w], 1e7);
+    for (const [id, v] of Object.entries(raw.quests || {}))
+      if (Aether.quests[id] && v && (v.s === 'active' || v.s === 'done'))
+        d.quests[id] = { s: v.s, c: Aether.quests[id].goals.map((g, i) => whole(v.c && v.c[i], g.n)) };
+    for (const id in Aether.maps) if (raw.seen && raw.seen[id]) d.seen[id] = 1;
+    for (const id in Aether.monsterTypes) if (raw.beast && raw.beast[id]) d.beast[id] = { s: whole(raw.beast[id].s, 1e6), k: whole(raw.beast[id].k, 1e6) };
+    if (Aether.maps[raw.inn]) d.inn = raw.inn;
+    d.mark = raw.mark === true;
     return d;
   },
 
@@ -58,12 +66,13 @@ Aether.progress = {
   stats(equip = this.data.equip) {
     const l = this.level - 1, p = k => this.data.points[k] || 0;
     const s = { hp: 100 + 12 * l + 10 * p('hp'), mp: 100 + 4 * l + 6 * p('mp'), stm: 100 + 5 * p('stm'),
-      str: 5 + p('str'), dex: 5 + p('dex'), agi: 5 + p('agi'), vit: 5 + p('vit'), tec: 5 + p('tec'),
+      str: 5 + p('str'), dex: 5 + p('dex'), agi: 5 + p('agi'), vit: 5 + p('vit'), tec: 5 + p('tec'), luk: 5 + p('luk'),
       atk: 5 + l, def: 3 + l + p('vit'), matk: 5 + l + Math.round(p('mp') * 0.6), mdef: 3 + l + p('vit') };
     for (const slot of this.SLOTS) {
       const item = Aether.items[equip[slot]];
       if (item) for (const [k, v] of Object.entries(item.stats || {})) s[k] += v;
     }
+    if (this.data.mark) s.hp = Math.round(s.hp * 0.9); // the Voidmark curse
     const weapon = Aether.items[equip.weapon], type = weapon ? weapon.weapon : 'fists';
     s.atk += (type === 'bow' || type === 'daggers' ? s.dex : s.str) - 5;
     return s;
@@ -155,6 +164,29 @@ Aether.progress = {
     if (!this.data.bag[id] || item.type === 'quest') return;
     this.remove(id); this.data.gold += item.price;
     Aether.save.mark(true);
+  },
+  buyPrice(id) { return Math.max(5, Aether.items[id].price * 3); },
+  buy(id) {
+    const cost = this.buyPrice(id);
+    if (this.data.gold < cost || (this.data.bag[id] || 0) >= 999) return;
+    this.data.gold -= cost; this.add(id, 1); Aether.save.mark(true);
+  },
+  canCraft(id) {
+    const r = Aether.recipes[id];
+    return this.data.gold >= r.gold && Object.entries(r.need).every(([item, n]) => (this.data.bag[item] || 0) >= n);
+  },
+  craft(id) {
+    if (!this.canCraft(id)) return;
+    const r = Aether.recipes[id];
+    for (const [item, n] of Object.entries(r.need)) for (let i = 0; i < n; i++) this.remove(item);
+    this.data.gold -= r.gold; this.add(id, 1); Aether.save.mark(true);
+    Aether.journal.toast('Forged: ' + Aether.items[id].name);
+  },
+  rest(map) {
+    this.data.inn = map;
+    this.player.hp = this.player.maxHp; this.player.stamina = this.player.maxStamina; Aether.combat.mp = Aether.combat.MAX_MP;
+    Aether.save.mark(true);
+    Aether.journal.toast('Rested. You will wake here if you fall.');
   },
   spendStat(k) {
     if (this.data.statPoints < 1 || !this.STATS.includes(k)) return;

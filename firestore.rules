@@ -20,10 +20,11 @@ service cloud.firestore {
         && data().appearance == resource.data.appearance
         && data().level is int && data().level >= resource.data.level
         && data().level <= resource.data.level + 5 && data().level <= 100
-        && data().save is map && data().save.size() <= 16
+        && data().save is map && data().save.size() <= 24
         && data().save.gold is int && data().save.gold >= 0 && data().save.gold <= 10000000
         && data().save.bag is map && data().save.bag.size() <= 100;
-      // No delete.
+      // Delete = "Reset character": only your own.
+      allow delete: if mine();
     }
   }
 }

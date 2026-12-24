@@ -10,7 +10,7 @@
 <canvas id="game"></canvas>
 <canvas id="labels"></canvas>
 <div id="title-tag">
-  <canvas id="portrait" width="16" height="14"></canvas>
+  <canvas id="portrait" width="48" height="42"></canvas>
   <div class="bars">
     <div class="who"><b id="hud-level">Lv. 1</b> <span id="hud-name">Aetherion</span></div>
     <div class="bar hp"><i id="hp-bar" style="width:100%"></i><em>HP <span id="hp-text">100 / 100</span></em></div>
@@ -20,7 +20,7 @@
   </div>
   <span id="net-status"></span>
 </div>
-<div id="map-box"><div>Linden Village</div><canvas id="minimap" width="192" height="141"></canvas></div>
+<div id="map-box"><div id="map-name">Linden Village</div><canvas id="minimap" width="192" height="141"></canvas></div>
 <button id="menu-btn" type="button">Menu</button>
 
 <section id="screen-loading" class="screen">
@@ -45,7 +45,7 @@
   <form id="create-form" class="panel wide">
     <div class="preview-side">
       <h1>New adventurer</h1>
-      <canvas id="preview" width="16" height="22"></canvas>
+      <canvas id="preview" width="48" height="60"></canvas>
       <div class="row"><button type="button" id="turn-btn">Turn</button><button type="button" id="random-btn">Random</button></div>
       <label for="char-name">Character name</label><input id="char-name" maxlength="16" autocomplete="off">
       <p id="create-msg" role="status"></p>
@@ -56,6 +56,20 @@
   </form>
 </section>
 <div id="hint"></div>
+<div id="tracker"></div>
+<div id="toast" role="status" hidden></div>
+<button id="talk-btn" type="button" hidden></button>
+<div id="chat">
+  <div id="chat-log"></div>
+  <form id="chat-form" hidden>
+    <select id="chat-channel" aria-label="Chat channel"><option value="nearby">Nearby</option><option value="party">Party</option><option value="world">World</option><option value="whisper">Whisper</option></select>
+    <input id="chat-input" maxlength="120" autocomplete="off" placeholder="Say something">
+    <button type="submit">Send</button>
+    <button type="button" id="chat-close" aria-label="Close chat">✕</button>
+    <p id="chat-note" role="status"></p>
+  </form>
+  <button type="button" id="chat-btn">Chat</button>
+</div>
 <div id="stick-move" class="stick" hidden><i></i></div>
 <div id="stick-aim" class="stick aim" hidden><i></i></div>
 <button id="jump-btn" class="act" type="button"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l8 9h-5v9H9v-9H4z"/></svg><span>Jump</span></button>
@@ -75,14 +89,22 @@
     <h1>Menu</h1>
     <button type="button" id="resume-btn">Resume</button>
     <label><input type="checkbox" id="debug-toggle"> Show collision boxes and FPS</label>
-    <div class="chips"><button type="button" data-open="status">Status</button><button type="button" data-open="inventory">Inventory</button><button type="button" data-open="equipment">Equipment</button><button type="button" data-open="skills">Skills</button></div>
+    <div class="chips"><button type="button" data-open="status">Status</button><button type="button" data-open="inventory">Inventory</button><button type="button" data-open="equipment">Equipment</button><button type="button" data-open="skills">Skills</button><button type="button" data-open="quests">Quests</button><button type="button" data-open="map">World map</button><button type="button" data-open="bestiary">Bestiary</button><button type="button" data-open="social">Social</button></div>
     <button type="button" id="save-btn">Save Game</button>
     <p id="save-msg" role="status"></p>
     <label><input type="checkbox" id="fingers-toggle"> Show fingers detected</label>
-    <button type="button" id="reset-btn">Return to village square</button>
+    <button type="button" id="reset-btn">I'm stuck</button>
     <button type="button" id="fullscreen-btn">Fullscreen</button>
     <button type="button" id="logout-btn">Log out</button>
-    <p>Move: WASD / arrows (Shift to walk)<br>Aim: mouse · Attack: left click · Skills: hold 1-3, release<br>Dodge: Space · Jump: F<br>Phone: drag a skill to aim, release to cast</p>
+    <button type="button" id="wipe-btn" class="danger">Reset character</button>
+    <div id="wipe-box" hidden>
+      <div id="wipe-text"></div>
+      <input id="wipe-word" maxlength="5" autocomplete="off" autocapitalize="characters" placeholder="Type RESET" aria-label="Type RESET to confirm">
+      <button type="button" id="wipe-no">Keep my character</button>
+      <button type="button" id="wipe-yes" class="danger" disabled>Delete forever</button>
+      <div id="wipe-msg" role="status"></div>
+    </div>
+    <p>Move: WASD / arrows (Shift to walk)<br>Aim: mouse · Attack: left click · Skills: hold 1-3, release<br>Dodge: Space · Jump: F<br>Talk: E · Chat: Enter<br>Phone: drag a skill to aim, release to cast</p>
   </div>
 </div>
 <!-- Order matters: each file uses the ones above it. -->
@@ -92,12 +114,14 @@
 <script src="js/account/accounts.js"></script>
 <script src="js/account/characters.js"></script>
 <script src="js/net/multiplayer.js"></script>
+<script src="js/net/social.js"></script>
 <script src="js/engine/pointers.js"></script>
 <script src="js/engine/input.js"></script>
 <script src="js/engine/touch.js"></script>
 <script src="js/engine/camera.js"></script>
 <script src="js/world/tiles.js"></script>
 <script src="js/world/map.js"></script>
+<script src="js/world/content.js"></script>
 <script src="js/world/practice.js"></script>
 <script src="js/entities/sprites.js"></script>
 <script src="js/entities/player.js"></script>
@@ -107,8 +131,11 @@
 <script src="js/monsters/monsters.js"></script>
 <script src="js/progress/items.js"></script>
 <script src="js/progress/progress.js"></script>
+<script src="js/progress/quests.js"></script>
 <script src="js/progress/save.js"></script>
 <script src="js/ui/panel.js"></script>
+<script src="js/ui/town.js"></script>
+<script src="js/ui/chat.js"></script>
 <script src="js/ui/controls.js"></script>
 <script src="js/ui/hud.js"></script>
 <script src="js/ui/menu.js"></script>

@@ -125,10 +125,10 @@ Aether.Player = class {
     const image = this.sheet[this.facing][frame];
     for (const ghost of this.trail) {
       g.globalAlpha = ghost.life * 2.5;
-      g.drawImage(image, Math.round(ghost.x) - 8, Math.round(ghost.y) - 21);
+      g.drawImage(image, Math.round(ghost.x) - 12, Math.round(ghost.y) - 29, 24, 30);
     }
     g.globalAlpha = 1;
-    Aether.art.rect(g, '#0004', x - 6, y - 2, 12, 3);
-    g.drawImage(image, x - 8, y - 21 - Math.round(z));
+    Aether.art.oval(g, '#0004', x, y - 0.5, 8, 2.5);
+    g.drawImage(image, x - 12, y - 29 - Math.round(z), 24, 30);
   }
 };

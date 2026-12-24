@@ -4,12 +4,13 @@ Aether.panel = {
   FILTERS: { all: 'All', weapon: 'Weapons', armor: 'Armor', accessory: 'Accessories', consumable: 'Consumables', material: 'Materials', quest: 'Quest Items' },
 
   init() {
+    try { this.values = localStorage.getItem('aetherion.values') === '1'; } catch { this.values = false; }
     this.el = document.getElementById('panel');
     this.body = document.getElementById('panel-body');
     this.el.addEventListener('click', e => {
       const b = e.target.closest('[data-act]');
       if (!b) return;
-      const P = Aether.progress, arg = b.dataset.arg;
+      const P = Aether.progress, arg = b.dataset.arg, J = Aether.journal, S = Aether.social;
       const actions = {
         close: () => Aether.menu.toggle(false),
         tab: () => { this.tab = arg; this.selected = null; },
@@ -17,34 +18,49 @@ Aether.panel = {
         select: () => { this.selected = arg; },
         equip: () => P.equipItem(arg), unequip: () => P.unequip(arg),
         use: () => P.use(arg), sell: () => P.sell(arg),
-        stat: () => P.spendStat(arg), skill: () => P.upgradeSkill(arg)
+        stat: () => P.spendStat(arg), skill: () => P.upgradeSkill(arg),
+        values: () => { this.values = !this.values; try { localStorage.setItem('aetherion.values', this.values ? '1' : '0'); } catch { /* fine */ } },
+        buy: () => P.buy(arg), craft: () => P.craft(arg), rest: () => P.rest(Aether.multiplayer.map),
+        accept: () => J.accept(arg), finish: () => J.finish(arg),
+        invite: () => S.invite(arg), friend: () => S.addFriend(arg), unfriend: () => S.removeFriend(arg),
+        friendyes: () => S.answerFriend(arg, true), friendno: () => S.answerFriend(arg, false),
+        join: () => S.answerInvite(arg, true), nojoin: () => S.answerInvite(arg, false),
+        leaveparty: () => S.leaveParty(), block: () => S.block(arg), report: () => S.report(arg),
+        whisper: () => { Aether.menu.toggle(false); Aether.chat.whisper(arg); }
       };
       actions[b.dataset.act]();
-      if (b.dataset.act !== 'close') this.render();
+      if (b.dataset.act !== 'close' && b.dataset.act !== 'whisper') this.render();
     });
   },
 
-  open(tab) { this.tab = tab; this.selected = null; this.el.hidden = false; this.render(); },
+  open(tab) { this.tab = tab; this.selected = null; this.el.hidden = false; this.body.scrollTop = 0; this.render(); },
+  // Something changed elsewhere (friends, party, invites).
+  refresh() { if (this.el && !this.el.hidden && this.tab === 'social') this.render(); },
+  // Player names come from other people, so never insert them as HTML.
+  safe(text) { return String(text).replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`); },
   close() { this.el.hidden = true; },
 
   button(act, arg, label, extra = '') { return `<button type="button" data-act="${act}" data-arg="${arg}" ${extra}>${label}</button>`; },
   statLine(stats) { return Object.entries(stats || {}).map(([k, v]) => k.toUpperCase() + ' +' + v).join(', '); },
 
+  TABS: { status: 'Status', inventory: 'Inventory', equipment: 'Equipment', skills: 'Skills', quests: 'Quests', map: 'Map', bestiary: 'Bestiary', social: 'Social' },
+
   render() {
-    const tabs = ['status', 'inventory', 'equipment', 'skills'];
+    const tabs = this.tab === 'npc' ? [] : Object.keys(this.TABS);
     document.getElementById('panel-tabs').innerHTML = tabs.map(t =>
-      this.button('tab', t, t[0].toUpperCase() + t.slice(1), t === this.tab ? 'class="on"' : '')).join('') + this.button('close', '', '✕');
+      this.button('tab', t, this.TABS[t], t === this.tab ? 'class="on"' : '')).join('') + this.button('close', '', '✕ Close');
     this.body.innerHTML = this[this.tab]();
   },
 
   status() {
     const P = Aether.progress, s = P.current, d = P.data;
-    const type = P.weaponType();
+    const type = P.weaponType(), show = this.values;
     return `<p><b>Lv ${P.level} ${P.className()}</b> · EXP ${d.exp}/${P.expNeeded()} · Gold ${d.gold}</p>
-      <p>${P.className()} mastery ${P.masteryLevel()} (+${P.masteryLevel(type) - 1}% damage) · Stat points: <b>${d.statPoints}</b></p>
-      <div class="grid2">${P.STATS.map(k => `<div class="row-line"><b>${P.NAMES[k]}: ${s[k]}<small> ${P.HELP[k]}</small></b>
+      <p>${P.className()} mastery ${P.masteryLevel()} (+${P.masteryLevel(type) - 1}% damage) · Stat points: <b>${d.statPoints}</b>${d.mark ? ' · <span class="down">Voidmark curse</span>' : ''}</p>
+      <div class="chips">${this.button('values', '', show ? 'Hide values' : 'Show values', show ? 'class="on"' : '')}</div>
+      <div class="grid2">${P.STATS.map(k => `<div class="row-line"><b>${P.NAMES[k]} · Lv ${1 + (d.points[k] || 0)}<small>${show ? 'Value ' + s[k] + ' · ' : ''}${P.HELP[k]}</small></b>
         ${this.button('stat', k, '+', d.statPoints ? '' : 'disabled')}</div>`).join('')}</div>
-      <p>From level and gear: ATK ${s.atk} · DEF ${s.def} · MATK ${s.matk} · MDEF ${s.mdef}</p>`;
+      ${show ? `<p>From level and gear: ATK ${s.atk} · DEF ${s.def} · MATK ${s.matk} · MDEF ${s.mdef}</p>` : ''}`;
   },
 
   inventory() {

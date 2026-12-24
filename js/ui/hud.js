@@ -1,16 +1,21 @@
 // Portrait, HP / MP / EXP bars and the minimap.
 Aether.hud = {
-  init(map) {
+  init() {
     const $ = id => document.getElementById(id);
     this.mpBar = $('mp-bar'); this.mpText = $('mp-text');
     this.mini = $('minimap');
+  },
+
+  // The map background is drawn once per map and reused.
+  setMap(map) {
     this.map = map;
-    // The map background is drawn once and reused.
-    const [base, g] = Aether.art.canvas(this.mini.width, this.mini.height);
-    const sx = base.width / map.pixelWidth, sy = base.height / map.pixelHeight;
+    const base = document.createElement('canvas');
+    base.width = this.mini.width; base.height = this.mini.height;
+    const g = base.getContext('2d'), sx = base.width / map.pixelWidth, sy = base.height / map.pixelHeight;
     g.drawImage(map.picture, 0, 0, base.width, base.height);
-    for (const o of map.objects) g.drawImage(o.image, o.x * sx, o.y * sy, o.image.width * sx, o.image.height * sy);
+    for (const o of map.objects) g.drawImage(o.image, o.x * sx, o.y * sy, o.w * sx, o.h * sy);
     this.base = base;
+    document.getElementById('map-name').textContent = map.name;
   },
 
   setCharacter(character) {
@@ -18,7 +23,7 @@ Aether.hud = {
     document.getElementById('hud-level').textContent = 'Lv. ' + character.level;
     const g = document.getElementById('portrait').getContext('2d');
     g.imageSmoothingEnabled = false;
-    g.clearRect(0, 0, 16, 14);
+    g.clearRect(0, 0, 48, 42);
     g.drawImage(Aether.sprites.frame(character.appearance, 'down', 0), 0, 0);
   },
 
@@ -54,7 +59,9 @@ Aether.hud = {
       g.fillStyle = '#000'; g.fillRect(p.x * sx - 4, p.y * sy - 4, 8, 8);
       g.fillStyle = color; g.fillRect(p.x * sx - 3, p.y * sy - 3, 6, 6);
     };
-    for (const o of others.values()) if (o.ready) dot(o, '#ffd34d');
+    for (const e of this.map.exits) dot({ x: e.x + e.w / 2, y: e.y + e.h / 2 }, '#fff');
+    for (const n of this.map.npcs) dot(n, Aether.journal.marker(n.id) ? '#ffe14d' : '#6fe08a');
+    for (const o of others.values()) if (o.ready) dot(o, '#ff9ad5');
     dot(player, '#4fc3ff');
   }
 };

@@ -1,4 +1,4 @@
-# Aetherion (Stage 5: RPG Progression)
+# Aetherion (Stages 6 and 7: World and Social)
 
 ## Run it
 Unzip, then double-click `Aetherion/index.html`. No install, no server.
@@ -16,32 +16,23 @@ Unzip, then double-click `Aetherion/index.html`. No install, no server.
 Follow docs/FIREBASE_SETUP.md. Without it, only guest mode works.
 
 ## Implemented
-Test map, layered placeholder pixel art, walk animation, 360-degree movement with acceleration,
-collision with wall sliding, smooth camera, mouse and right-stick aim, dodge with cooldown,
-jumping (over fences, streams and a practice sweeper), dual joysticks, pause menu, landscape layout, character creation, guest mode, email accounts and
-cloud character loading, seeing other players move/jump/dodge, automatic removal when they leave
-(accounts and multiplayer need your Firebase project; not yet tested against real Firebase).
-
-Attack with 5 test weapons (change in Menu), 3 aimed skills with cancel, MP and cooldowns,
-training dummies, minimap, 4 monster types with warnings before attacks, HP, death and respawn,
-loot drops, MP reward for last-moment dodges and jumps.
-
-Levels to 100, 8 stats (HP, MP, Stamina, Strength, Dexterity, Agility, Vitality, Technique) and stat points, inventory, 6 equipment slots with comparison, visible gear,
-7 weapon classes and mastery, skill upgrades, potions, gold, selling, auto and manual saving.
+- Accounts, character creation, one cloud save per account (guests save in the browser)
+- Multiplayer movement, shared monsters, chat (nearby, party, world, whisper), friends, party of 5, block, report
+- Dual-stick touch controls, dodge, jump, aimed attacks and three aimed skills
+- Ten connected maps, villagers, shops, forges, inns (respawn point), 15 quests including a hidden one
+- World map, bestiary, levels to 100, stats, gear, weapon mastery, a dragon boss and a unique forest spirit
 
 ## Not built yet
-Monsters, class skills, classes, items, quests,
-NPCs, more maps, chat, saving, sound. See docs/PLAN.md.
+- Choosing a class at creation, class skills, parry and block (see `docs/CLASS_WEAPON_PLAN.md`)
+- Sound, music and a settings screen
+- Art is drawn by code and is simpler than the mockups
 
 ## Known limits
-- Some phones cancel touches when several fingers are down. Cause not yet found.
-- Classes differ by weapon and mastery only. Class-specific skills are not built yet.
-- Progress is calculated on the player's device, so a modified game can cheat within the database limits.
-- Re-publish firestore.rules if you used an older copy, or saving will be refused.
-- Each player has their own monsters for now. Loot and the bag are lost when you reload.
-- Skills are practice skills shared by all weapons; dummy health is separate for each player.
-- Positions, names and looks sent to others are not checked against the saved character, and a
-  modified game could fake them (no trusted server).
-- Guests play alone. The practice pole is separate for each player.
-- Art is temporary. House doors do not open.
-- Dodge has no invulnerability yet because nothing can hurt you (Stage 4).
+- No trusted game server. Damage, loot, EXP and quest rewards are worked out on the player's device,
+  so a determined cheater can change them. The database rules only limit who can write what.
+- World chat and whispers use a 1-second limit and a small word filter. Reports are only visible in the
+  Firebase console (Realtime Database > reports).
+- Blocked players are remembered on that device only.
+- If the host's phone goes to the background, shared monsters pause for others until it returns or leaves.
+
+Updating from an earlier version: see `docs/UPDATE_STAGE_7.md`.

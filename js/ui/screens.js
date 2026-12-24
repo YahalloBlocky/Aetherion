@@ -131,7 +131,7 @@ Aether.screens = {
 
   drawPreview() {
     const g = this.$('preview').getContext('2d');
-    g.clearRect(0, 0, 16, 22);
+    g.clearRect(0, 0, 48, 60);
     g.drawImage(Aether.sprites.frame(this.look, this.previewDir, 0), 0, 0);
   },
 
@@ -161,6 +161,23 @@ Aether.screens = {
     if (document.activeElement) document.activeElement.blur();
     this.show(null);
     this.onEnter({ ...character, appearance: Aether.characters.cleanLook(character.appearance) });
+  },
+
+  // Deletes the character and starts over. Returns a message if it did not work.
+  async resetCharacter() {
+    Aether.save.blocked = true; // nothing may save the old character again
+    clearTimeout(Aether.save.timer);
+    while (Aether.save.busy) await new Promise(done => setTimeout(done, 100));
+    try {
+      await Aether.characters.remove(this.userId);
+    } catch (error) {
+      Aether.save.blocked = false;
+      return 'Not reset. ' + (error.code === 'permission-denied'
+        ? 'The database refused this. Publish the new firestore.rules.' : Aether.accounts.explain(error));
+    }
+    if (this.userId) await Aether.multiplayer.leave().catch(() => {});
+    location.reload(); // back to the start; an account that is still logged in goes to character creation
+    return '';
   },
 
   async logout() {

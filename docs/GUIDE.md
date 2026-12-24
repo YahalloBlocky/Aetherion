@@ -81,3 +81,13 @@ To add one, copy an entry in `js/monsters/data.js`, add a spawn line, and add it
 ## Saving
 One document per account is overwritten: after important events (a few seconds later), every minute if
 something changed, and with Save Game. "Game saved" appears only after the database confirms.
+
+## World, quests and social (stages 6 and 7)
+- `js/world/map.js`: every map is one entry in `Aether.maps` (size, ground, exits, houses, monsters, people, props).
+- `js/world/content.js`: people, shop stock, forge recipes and quests. To add a quest, copy one line.
+- `js/world/tiles.js`: all scenery art. `js/entities/sprites.js`: character art.
+- `js/progress/quests.js`: quest progress, discovered places and bestiary counts (saved with your character).
+- `js/ui/town.js`: talk, shop, quest, map, bestiary and social screens. `js/ui/chat.js`: the chat box.
+- `js/net/social.js`: chat, party, friends, block and report.
+- Shared monsters: the first player on a map is the "host" and runs the monsters (`js/net/multiplayer.js`).
+  Others send their damage to the host. Each player checks for themselves whether they were hit.

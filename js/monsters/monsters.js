@@ -1,45 +1,69 @@
-// Monster AI. States: idle, wander, chase, windup, strike, recover, return, dead.
-// For now every player has their own monsters (shared ones come in Stage 7).
+// Monster AI and drawing. One player per map (the "host") runs the AI; everyone else
+// receives the result. Each player checks for themselves whether an attack hit them,
+// so dodging never suffers from internet delay.
 Aether.monsters = {
+  STATES: ['idle', 'wander', 'chase', 'windup', 'strike', 'recover', 'return', 'dead'],
   list: [], loot: [],
 
-  init(map) {
+  load(map) {
     this.map = map;
-    this.list = Aether.monsterSpawns.map(([type, x, y]) => {
+    this.loot = [];
+    this.list = (map.def.spawns || []).map(([type, x, y], i) => {
       const t = Aether.monsterTypes[type];
-      const m = { type, t, r: t.r, defense: t.defense, maxHp: t.hp, homeX: x * 16, homeY: y * 16 };
-      m.onDeath = () => this.die(m);
+      const m = { i, type, t, r: t.r, defense: t.defense, maxHp: t.hp, homeX: x * 16 + 8, homeY: y * 16 + 8 };
+      this.spawn(m);
       return m;
     });
-    this.reset();
   },
-
-  reset() { this.list.forEach(m => this.spawn(m)); this.loot = []; },
 
   spawn(m) {
-    Object.assign(m, { x: m.homeX, y: m.homeY, hp: m.maxHp, hurt: 0, down: 0, state: 'idle', timer: 1,
-      angle: 0, attack: null, angry: false, dirX: 0, dirY: 0 });
+    Object.assign(m, { x: m.homeX, y: m.homeY, hp: m.maxHp, hurt: 0, down: 0, state: 'idle', timer: 1, angle: 1.57,
+      attack: 0, angry: false, seq: 0, seen: 0, tx: 0, ty: 0, armed: 0, mine: false, hitMe: false, netX: m.homeX, netY: m.homeY, stuck: 0 });
   },
 
+  // Called by combat when your attack lands.
+  hurt(m, amount) {
+    m.mine = true; m.hurt = 0.15;
+    if (!Aether.multiplayer.isHost()) { Aether.multiplayer.sendHit(m.i, amount); return; }
+    this.apply(m, amount);
+  },
+  apply(m, amount) {
+    if (m.state === 'dead') return;
+    m.hp -= amount; m.angry = true; m.hurt = 0.15;
+    if (m.hp <= 0) this.die(m);
+  },
   die(m) {
-    m.state = 'dead';
-    m.down = m.t.elite ? 45 : 12; // seconds until it returns
-    const P = Aether.progress;
-    P.gainExp(m.t.exp); P.addMastery(5);
+    m.state = 'dead'; m.hp = 0;
+    m.down = m.t.boss ? 120 : m.t.elite || m.t.unique ? 60 : 14;
+    this.reward(m);
+  },
+
+  // Everyone who helped (or is in your party and nearby) gets EXP and their own loot.
+  reward(m) {
+    const P = Aether.progress, player = Aether.debug.player;
+    const shared = Aether.social.partyNearby() && Math.hypot(m.x - player.x, m.y - player.y) < 220;
+    if (!m.mine && !shared) return;
+    P.gainExp(m.t.exp);
+    P.addMastery(5);
     Aether.combat.float(m.x, m.y - 20, '+' + m.t.exp + ' EXP', '#9df59d');
+    Aether.journal.beast(m.type, 'k');
+    Aether.journal.event('kill', m.type);
+    if (!m.hitMe) Aether.journal.event('flawless', m.type);
+    if (m.type === 'dragon' && P.data.mark) { P.data.mark = false; P.changed(true); Aether.journal.toast('The Voidmark fades.'); }
+    const luck = 1 + (P.current.luk - 5) * 0.02;
     for (const [name, chance, amount] of m.t.drops)
-      if (Math.random() < chance)
-        this.loot.push({ name, amount, x: m.x + Math.random() * 16 - 8, y: m.y + Math.random() * 10 - 5, life: 40 });
+      if (Math.random() < chance * luck)
+        this.loot.push({ name, amount: name === 'gold' ? Math.ceil(amount * luck) : amount, x: m.x + Math.random() * 24 - 12, y: m.y + Math.random() * 14 - 7, life: 60 });
+    m.mine = false;
   },
 
   move(m, dx, dy) {
-    const w = m.r - 2, free = (x, y) => !this.map.isBlocked(x - w, y - 5, x + w, y);
+    const w = Math.min(m.r - 2, 12), free = (x, y) => !this.map.isBlocked(x - w, y - 5, x + w, y);
     let moved = false;
     if (free(m.x + dx, m.y)) { m.x += dx; moved = true; }
     if (free(m.x, m.y + dy)) { m.y += dy; moved = true; }
     return moved;
   },
-
   walkTo(m, x, y, speed, dt) {
     const d = Math.hypot(x - m.x, y - m.y) || 1;
     m.angle = Math.atan2(y - m.y, x - m.x);
@@ -48,10 +72,23 @@ Aether.monsters = {
   },
 
   update(dt, player) {
-    for (const m of this.list) this.think(m, dt, player);
+    const host = Aether.multiplayer.isHost();
+    const targets = [player, ...Aether.multiplayer.others.values()].filter(p => p.alive !== false && (p === player || p.ready));
+    for (const m of this.list) {
+      if (host) this.think(m, dt, targets);
+      else { // follow the host's picture smoothly
+        const k = Math.min(1, dt * 10);
+        m.x += (m.netX - m.x) * k; m.y += (m.netY - m.y) * k;
+        m.hurt = Math.max(0, m.hurt - dt); m.timer -= dt;
+      }
+      if (m.state !== 'dead') {
+        this.react(m, dt, player);
+        if (Math.hypot(player.x - m.x, player.y - m.y) < 150 && !m.counted) { m.counted = true; Aether.journal.beast(m.type, 's'); }
+      } else m.counted = false;
+    }
     for (const l of this.loot) {
       l.life -= dt;
-      if (player.alive && Math.hypot(l.x - player.x, l.y - player.y) < 11) {
+      if (player.alive && Math.hypot(l.x - player.x, l.y - player.y) < 12) {
         l.life = 0;
         Aether.progress.add(l.name, l.amount);
         const item = Aether.items[l.name];
@@ -61,126 +98,221 @@ Aether.monsters = {
     this.loot = this.loot.filter(l => l.life > 0);
   },
 
-  think(m, dt, p) {
+  // Did the current attack hit YOU?
+  react(m, dt, p) {
+    const a = m.t.attacks[m.attack] || m.t.attacks[0];
+    if (m.seq !== m.seen) {
+      m.seen = m.seq;
+      if (a.shape === 'charge') m.armed = a.range / a.speed + 0.15;
+      else {
+        const cx = a.shape === 'meteor' ? m.tx : m.x, cy = a.shape === 'meteor' ? m.ty : m.y;
+        const dx = p.x - cx, dy = p.y - cy, d = Math.hypot(dx, dy);
+        const off = Math.abs(Math.atan2(Math.sin(Math.atan2(dy, dx) - m.angle), Math.cos(Math.atan2(dy, dx) - m.angle)));
+        const radius = a.shape === 'meteor' ? a.radius : a.range;
+        if (d < radius + 4 && (a.shape !== 'swing' || off < a.arc / 2 + Math.atan2(5, d))) this.hitPlayer(m, p, a);
+        Aether.combat.effects.push({ s: { shape: 'blast', radius: a.shape === 'swing' ? 12 : radius, color: a.magic ? '#b05cff' : '#ff6655' },
+          x: a.shape === 'swing' ? m.x + Math.cos(m.angle) * a.range * 0.6 : cx, y: a.shape === 'swing' ? m.y + Math.sin(m.angle) * a.range * 0.6 : cy,
+          wait: 0, life: 0.25, max: 0.25 });
+      }
+    }
+    if (m.armed > 0) {
+      m.armed -= dt;
+      if (Math.hypot(p.x - m.x, p.y - m.y) < a.width / 2 + 6) { m.armed = 0; this.hitPlayer(m, p, a); }
+    }
+  },
+  hitPlayer(m, p, a) {
+    const combat = Aether.combat;
+    if (!p.alive) return;
+    if (a.shape === 'ring' && p.z >= 5) return combat.reward(p, 'Clean jump!');
+    if (p.dodgeLeft > 0) return combat.reward(p, 'Perfect dodge!');
+    m.hitMe = true;
+    combat.hurtPlayer(p, a.damage, a.magic);
+    if (m.t.boss && !p.alive && !Aether.progress.data.mark) {
+      Aether.progress.data.mark = true; Aether.progress.changed(true);
+      Aether.journal.toast('Cursed with the Voidmark: -10% HP, +12% damage.\nDefeat Vharzul to lift it.');
+    }
+  },
+
+  think(m, dt, targets) {
     const t = m.t;
     if (m.state === 'dead') { if ((m.down -= dt) <= 0) this.spawn(m); return; }
     m.hurt = Math.max(0, m.hurt - dt);
     m.timer -= dt;
-    const distance = Math.hypot(p.x - m.x, p.y - m.y), fromHome = Math.hypot(m.x - m.homeX, m.y - m.homeY);
-    if (m.hp < m.maxHp && m.state !== 'return') m.angry = true;
+    let p = null, distance = Infinity;
+    for (const c of targets) { const d = Math.hypot(c.x - m.x, c.y - m.y); if (d < distance) { p = c; distance = d; } }
+    const fromHome = Math.hypot(m.x - m.homeX, m.y - m.homeY);
+    const enraged = t.boss && m.hp < m.maxHp / 2;
 
     if (m.state === 'idle' || m.state === 'wander') {
-      const notices = t.behavior === 'aggressive' ? distance < t.sight
-        : t.behavior === 'territorial' && distance < t.sight && Math.hypot(p.x - m.homeX, p.y - m.homeY) < 110;
-      if (p.alive && (notices || m.angry)) { m.state = 'chase'; m.timer = 0.4; return; }
+      const notices = p && (t.behavior === 'aggressive' ? distance < t.sight
+        : t.behavior === 'territorial' && distance < t.sight && Math.hypot(p.x - m.homeX, p.y - m.homeY) < 110);
+      if (p && (notices || (m.angry && distance < 220))) { m.state = 'chase'; m.timer = 0.4; return; }
       if (m.timer <= 0) {
         m.state = m.state === 'idle' ? 'wander' : 'idle';
         m.timer = 1 + Math.random() * 2;
-        const a = fromHome > 30 ? Math.atan2(m.homeY - m.y, m.homeX - m.x) : Math.random() * 6.28;
-        m.dirX = Math.cos(a); m.dirY = Math.sin(a);
+        m.angle = fromHome > 30 ? Math.atan2(m.homeY - m.y, m.homeX - m.x) : Math.random() * 6.28;
       }
-      if (m.state === 'wander') this.move(m, m.dirX * t.speed * 0.4 * dt, m.dirY * t.speed * 0.4 * dt);
+      if (m.state === 'wander') this.move(m, Math.cos(m.angle) * t.speed * 0.4 * dt, Math.sin(m.angle) * t.speed * 0.4 * dt);
     } else if (m.state === 'chase') {
-      // Retreat home if the player dies or pulls it too far.
-      if (!p.alive || fromHome > 170 || distance > 220) { m.state = 'return'; m.angry = false; return; }
-      const usable = t.attacks.filter(a => distance < a.range * 0.9 + 6);
+      const flee = t.behavior === 'passive' && !t.unique && m.hp < m.maxHp * 0.25;
+      if (!p || fromHome > 190 || distance > 240) { m.state = 'return'; m.angry = false; return; }
+      if (flee) { this.walkTo(m, m.x * 2 - p.x, m.y * 2 - p.y, t.speed * 1.3, dt); return; }
+      const usable = t.attacks.map((a, i) => i).filter(i => distance < t.attacks[i].range * 0.9 + 6);
       if (usable.length && m.timer <= 0) {
         m.attack = usable[Math.floor(Math.random() * usable.length)];
-        m.state = 'windup'; m.timer = m.attack.windup;
+        m.state = 'windup'; m.timer = t.attacks[m.attack].windup * (enraged ? 0.75 : 1);
         m.angle = Math.atan2(p.y - m.y, p.x - m.x); // locked now, so you can get out of the way
-      } else if (distance > 18) this.walkTo(m, p.x, p.y, t.speed, dt);
+        m.tx = p.x; m.ty = p.y;
+      } else if (distance > t.r + 10) this.walkTo(m, p.x, p.y, t.speed, dt);
     } else if (m.state === 'windup') {
-      if (m.timer <= 0) this.strike(m, p);
-    } else if (m.state === 'strike') { // only charges last longer than an instant
-      const a = m.attack;
+      if (m.timer > 0) return;
+      const a = t.attacks[m.attack];
+      m.seq++;
+      if (a.shape === 'charge') { m.state = 'strike'; m.timer = a.range / a.speed; }
+      else { m.state = 'recover'; m.timer = enraged ? 0.5 : 0.9; }
+    } else if (m.state === 'strike') {
+      const a = t.attacks[m.attack];
       const moved = this.move(m, Math.cos(m.angle) * a.speed * dt, Math.sin(m.angle) * a.speed * dt);
-      if (!m.hit && Math.hypot(p.x - m.x, p.y - m.y) < a.width / 2 + 5) { m.hit = true; this.hitPlayer(m, p); }
       if (m.timer <= 0 || !moved) { m.state = 'recover'; m.timer = 0.9; }
     } else if (m.state === 'recover') { // your opening to counter
-      if (m.timer <= 0) { m.state = 'chase'; m.timer = 0.3; }
+      if (m.timer <= 0) { m.state = 'chase'; m.timer = enraged ? 0.05 : 0.3; }
     } else if (m.state === 'return') {
       if (this.walkTo(m, m.homeX, m.homeY, t.speed * 1.6, dt) < 4) { m.hp = m.maxHp; m.state = 'idle'; m.timer = 1; }
-      else if ((m.stuck = (m.stuck || 0) + dt) > 8) { this.spawn(m); m.stuck = 0; }
+      else if ((m.stuck += dt) > 8) this.spawn(m);
     }
     if (m.state !== 'return') m.stuck = 0;
   },
 
-  strike(m, p) {
-    const a = m.attack;
-    if (a.shape === 'charge') { m.state = 'strike'; m.timer = a.range / a.speed; m.hit = false; return; }
-    const dx = p.x - m.x, dy = p.y - m.y, distance = Math.hypot(dx, dy);
-    const off = Math.abs(Math.atan2(Math.sin(Math.atan2(dy, dx) - m.angle), Math.cos(Math.atan2(dy, dx) - m.angle)));
-    if (distance < a.range + 4 && (a.shape === 'ring' || off < a.arc / 2 + Math.atan2(5, distance))) this.hitPlayer(m, p);
-    Aether.combat.effects.push({ s: { shape: 'blast', radius: a.shape === 'ring' ? a.range : 10, color: '#ff6655' },
-      x: a.shape === 'ring' ? m.x : m.x + Math.cos(m.angle) * a.range * 0.6,
-      y: a.shape === 'ring' ? m.y : m.y + Math.sin(m.angle) * a.range * 0.6, wait: 0, life: 0.2, max: 0.2 });
-    m.state = 'recover'; m.timer = 0.9;
+  // ---- sharing with other players ----
+  pack() {
+    return this.list.map(m => [Math.round(m.x), Math.round(m.y), Math.ceil(m.hp), this.STATES.indexOf(m.state), m.attack,
+      Math.round(m.angle * 100), m.seq, Math.round(m.tx), Math.round(m.ty), Math.round(m.timer * 10)].join(',')).join(';');
+  },
+  unpack(text) {
+    String(text).split(';').forEach((part, i) => {
+      const m = this.list[i], v = part.split(',').map(Number);
+      if (!m || v.length !== 10 || !v.every(Number.isFinite)) return;
+      const [x, y, hp, state, attack, angle, seq, tx, ty, timer] = v, was = m.state;
+      if (was === 'dead' && this.STATES[state] !== 'dead') this.spawn(m);
+      if (Math.hypot(x - m.x, y - m.y) > 60) { m.x = x; m.y = y; }
+      if (!m.synced) m.seen = seq;
+      if (hp < m.hp) m.hurt = 0.15;
+      Object.assign(m, { netX: x, netY: y, hp, state: this.STATES[state] || 'idle', attack, angle: angle / 100, seq, tx, ty, synced: true });
+      if (m.state !== was || Math.abs(m.timer - timer / 10) > 0.3) m.timer = timer / 10;
+      if (m.state === 'dead' && was !== 'dead') this.reward(m);
+    });
   },
 
-  hitPlayer(m, p) {
-    const a = m.attack, combat = Aether.combat;
-    if (a.shape === 'ring' && p.z >= 5) return combat.reward(p, 'Clean jump!');
-    if (p.dodgeLeft > 0) return combat.reward(p, 'Perfect dodge!');
-    combat.hurtPlayer(p, a.damage, a.magic);
-  },
-
+  // ---- drawing ----
   drawWarnings(g) {
     for (const m of this.list) {
       if (m.state !== 'windup') continue;
-      const a = m.attack, done = 1 - Math.max(0, m.timer) / a.windup;
-      g.save(); g.translate(m.x, m.y - 2); g.fillStyle = g.strokeStyle = '#ff3b30';
+      const a = m.t.attacks[m.attack], done = Math.max(0, Math.min(1, 1 - m.timer / a.windup));
+      g.save(); g.fillStyle = g.strokeStyle = a.magic ? '#b05cff' : '#ff3b30';
+      if (a.shape === 'meteor') g.translate(m.tx, m.ty - 2); else g.translate(m.x, m.y - 2);
       const shape = size => {
         g.beginPath();
         if (a.shape === 'ring') g.arc(0, 0, a.range * size, 0, 6.29);
+        else if (a.shape === 'meteor') g.arc(0, 0, a.radius * size, 0, 6.29);
         else if (a.shape === 'swing') { g.moveTo(0, 0); g.arc(0, 0, a.range * size, m.angle - a.arc / 2, m.angle + a.arc / 2); g.closePath(); }
         else { g.rotate(m.angle); g.rect(0, -a.width / 2, a.range * size, a.width); g.rotate(-m.angle); }
       };
-      g.globalAlpha = 0.18; shape(1); g.fill();
-      g.globalAlpha = 0.85; g.stroke();
-      g.globalAlpha = 0.3; shape(done); g.fill();
+      g.globalAlpha = 0.2; shape(1); g.fill();
+      g.globalAlpha = 0.9; g.lineWidth = 1; g.stroke();
+      g.globalAlpha = 0.35; shape(done); g.fill();
       g.restore();
     }
   },
 
   drawLoot(g) {
+    const { oval, rect } = Aether.art;
     for (const l of this.loot) {
-      const coin = l.name === 'gold', x = Math.round(l.x), y = Math.round(l.y);
-      Aether.art.rect(g, '#221a24', x - 3, y - 5, 6, 6);
-      Aether.art.rect(g, coin ? '#ffd34d' : '#9fe0ff', x - 2, y - 4, 4, 4);
+      const item = Aether.items[l.name], color = item ? Aether.RARITY[item.rarity] : '#ffd34d';
+      oval(g, color + '44', l.x, l.y - 2, 6, 5);
+      oval(g, '#221a24', l.x, l.y - 3, 3.5, 3.5); oval(g, color, l.x, l.y - 3, 2.5, 2.5); rect(g, '#fff', l.x - 1.5, l.y - 4.5, 1, 1);
     }
   },
 
-  // Temporary art. Replace this function when the design pass happens.
+  // Temporary art drawn with shapes; each monster faces left or right.
   draw(g, m) {
-    const { rect } = Aether.art, x = Math.round(m.x), y = Math.round(m.y);
-    const flip = Math.cos(m.angle) < 0 ? -1 : 1;
-    const box = (color, dx, dy, w, h) => rect(g, m.hurt ? '#fff' : color, flip > 0 ? x + dx : x - dx - w, y + dy, w, h);
-    const ink = '#221a24';
-    rect(g, '#0004', x - m.r, y - 2, m.r * 2, 4);
+    const { rect, oval } = Aether.art, t = performance.now() / 1000 + m.i;
+    const flip = Math.cos(m.angle) < 0 ? -1 : 1, ink = '#1b1420';
+    const tint = c => m.hurt > 0 ? '#ffffff' : c;
+    const O = (c, x, y, rx, ry) => oval(g, tint(c), x, y, rx, ry);
+    const R = (c, x, y, w, h) => rect(g, tint(c), x, y, w, h);
+    const ball = (c, light, x, y, rx, ry) => { oval(g, ink, x, y, rx + 1, ry + 1); O(c, x, y, rx, ry); O(light, x - rx * 0.3, y - ry * 0.35, rx * 0.45, ry * 0.4); };
+    oval(g, '#0004', m.x, m.y - 1, m.r + 1, m.r * 0.32);
+    g.save(); g.translate(Math.round(m.x * 2) / 2, Math.round(m.y * 2) / 2); g.scale(flip, 1);
+    const bob = Math.round(Math.sin(t * 4) * 2) / 2;
     if (m.type === 'slime') {
-      const s = m.state === 'windup' ? 2 : 0;
-      box(ink, -8, -11 + s, 16, 11 - s); box(ink, -5, -13 + s, 10, 2);
-      box('#4fb8e8', -7, -10 + s, 14, 9 - s); box('#4fb8e8', -4, -12 + s, 8, 2); box('#c9f1ff', -5, -10 + s, 3, 3);
-      box(ink, 0, -7 + s, 2, 2); box(ink, 4, -7 + s, 2, 2);
+      const s = m.state === 'windup' ? 2 : bob * 0.6;
+      ball('#3fa9ee', '#8fd8ff', 0, -7 + s / 2, 9 + s / 2, 8 - s / 2);
+      O('#2b86d0', 0, -2.5, 8, 2); R('#e6f7ff', -5, -11 + s, 2, 3); R('#e6f7ff', -3, -13 + s, 1.5, 1.5);
+      R(ink, 0, -8 + s, 2, 3); R(ink, 5, -8 + s, 2, 3); R('#fff', 0, -8 + s, 1, 1); R('#fff', 5, -8 + s, 1, 1); R(ink, 2.5, -4 + s, 2, 0.5);
     } else if (m.type === 'goblin') {
-      box(ink, -6, -12, 12, 12); box('#6e4f35', -5, -11, 10, 8); box(ink, -4, -3, 3, 3); box(ink, 2, -3, 3, 3);
-      box(ink, -7, -22, 14, 11); box('#6fae3e', -6, -21, 12, 9); box('#6fae3e', -9, -19, 3, 3); box('#6fae3e', 6, -19, 3, 3);
-      box('#ffe14d', 0, -18, 2, 2); box('#ffe14d', 4, -18, 2, 2);
-      box(ink, 6, -15, 5, 12); box('#8a5a34', 7, -14, 3, 10);
+      R(ink, -5, -4, 3.5, 4); R(ink, 2, -4, 3.5, 4);
+      ball('#7a5232', '#a3764a', 0, -8, 5.5, 5); R('#4a2f1c', -5, -7, 10, 1.5);
+      ball('#78b541', '#a6de62', 1, -18 + bob, 7.5, 6.5);
+      for (const [x, s] of [[-7, -1], [9, 1]]) for (let i = 0; i < 4; i++) R(i ? '#78b541' : ink, x + s * i, -20 + bob - i * 0.8, 2, 3.5 - i * 0.7);
+      R('#ffe14d', 2, -19 + bob, 2.5, 2); R('#ffe14d', 6, -19 + bob, 2, 2); R(ink, 3, -19 + bob, 1, 2); R(ink, 2, -15 + bob, 5, 1); R('#fff', 3, -15 + bob, 1, 1);
+      R(ink, 6.5, -15, 4, 12); R('#8a5a34', 7.5, -14, 2, 10); ball('#6e4a2c', '#9a6c43', 8.5, -16, 3, 3.5);
     } else if (m.type === 'wolf') {
-      box(ink, -12, -14, 20, 10); box('#8b8796', -11, -13, 18, 8);
-      for (const leg of [-10, -5, 2, 5]) box(ink, leg, -5, 3, 5);
-      box(ink, 3, -20, 11, 11); box('#a9a5b5', 4, -19, 9, 9); box(ink, 5, -23, 3, 4); box(ink, 10, -23, 3, 4);
-      box('#ff5a3c', 9, -17, 2, 2); box('#a9a5b5', -16, -16, 6, 4);
-    } else {
-      box(ink, -17, -23, 30, 21); box('#5a7a45', -16, -22, 28, 18);
-      for (const s of [-13, -5, 3]) { box(ink, s, -30, 5, 9); box('#d8cfa8', s + 1, -29, 3, 8); }
-      for (const leg of [-14, -6, 4]) box(ink, leg, -5, 6, 6);
-      box(ink, 9, -18, 13, 14); box('#7d9a5c', 10, -17, 11, 12); box('#ffcc33', 16, -14, 3, 3);
+      for (const x of [-10, -5, 3, 7]) { R(ink, x, -7, 3.5, 7); R('#6f6b7c', x + 0.5, -7, 2.5, 6); }
+      ball('#8a8598', '#b7b2c4', -2, -11, 11, 6.5);
+      for (let i = 0; i < 4; i++) ball('#8a8598', '#b7b2c4', -13 - i * 1.5, -13 - i + bob, 3.5 - i * 0.6, 3 - i * 0.5);
+      ball('#3d3947', '#6f6b7c', 6, -14, 6, 7); ball('#a39eb2', '#cfcadb', 10, -16 + bob, 5.5, 5); ball('#a39eb2', '#cfcadb', 15, -14 + bob, 3, 2.5);
+      for (const x of [6, 11]) { R(ink, x, -25 + bob, 4, 6); R('#8a8598', x + 1, -23 + bob, 2, 4); }
+      R('#ff5a3c', 11, -18 + bob, 2.5, 1.5); R(ink, 17, -15 + bob, 1.5, 1.5);
+      for (let i = 0; i < 4; i++) R('#ff8b3c', 3 + i * 2, -22 + Math.sin(t * 9 + i) * 1.5, 1, 2);
+    } else if (m.type === 'bat') {
+      const flap = Math.sin(t * 14) * 5, y = -20 + bob;
+      for (const s of [-1, 1]) for (let i = 1; i < 9; i++) { R(ink, s * i * 1.8 - 1, y - flap * i / 8 - 1, 2.5, 8 - i * 0.5); R('#5b4a80', s * i * 1.8 - 0.5, y - flap * i / 8, 1.5, 6 - i * 0.5); }
+      ball('#46376a', '#7a66a8', 0, y + 1, 5, 5.5);
+      for (const x of [-4, 2]) R(ink, x, y - 8, 2, 4);
+      R('#ffdd55', -2.5, y - 1, 2, 1.5); R('#ffdd55', 1.5, y - 1, 2, 1.5); R('#fff', -1.5, y + 3, 1, 1.5); R('#fff', 1, y + 3, 1, 1.5);
+    } else if (m.type === 'golem') {
+      for (const x of [-9, 2]) { R(ink, x, -9, 8, 9); R('#70685e', x + 1, -8, 6, 7); }
+      ball('#8c8478', '#b9b1a4', -12, -13 + bob, 5, 6); ball('#8c8478', '#b9b1a4', 0, -17, 11, 10); ball('#8c8478', '#b9b1a4', 12, -13 - bob, 5, 6);
+      ball('#9d958a', '#cbc3b6', 1, -29 + bob, 6, 5); R('#63e0ee', 0, -30 + bob, 2.5, 1.5); R('#63e0ee', 4, -30 + bob, 2, 1.5);
+      R('#63e0ee', -2, -20, 3, 5); R('#c9f6ff', -1, -19, 1, 3); R('#4d8a3c', -8, -25, 6, 2);
+    } else if (m.type === 'crab') {
+      for (let i = 0; i < 3; i++) for (const s of [-1, 1]) R(ink, s * (6 + i * 2.5) - 1, -5 + Math.sin(t * 10 + i) - i * 0.5, 2, 6);
+      ball('#e0603f', '#ff9a70', 0, -8, 10, 6.5);
+      for (const s of [-1, 1]) { ball('#e0603f', '#ff9a70', s * 12, -13 + bob * s, 4.5, 4); R(ink, s * 12, -18 + bob * s, 1.5, 4); }
+      for (const x of [-4, 2]) { R(ink, x, -18, 2, 5); R('#fff', x - 0.5, -19, 3, 2.5); R(ink, x + 0.5, -18.5, 1, 1.5); }
+    } else if (m.type === 'spirit') {
+      oval(g, '#63e0ee26', 0, -18, 22, 20);
+      for (const x of [-9, -4, 3, 8]) { R(ink, x, -12, 3, 12); R('#8a6a50', x + 0.5, -12, 2, 11); }
+      ball('#a9805c', '#d3ad86', -1, -16, 11, 7); ball('#efe4d2', '#fff', 6, -18, 4, 6);
+      ball('#a9805c', '#d3ad86', 10, -27 + bob, 5.5, 5); ball('#c9a27c', '#efe4d2', 15, -25 + bob, 3, 2.5);
+      R('#8ff6ff', 11, -29 + bob, 2, 2); R(ink, 17, -26 + bob, 1.5, 1.5);
+      for (const [bx, s] of [[8, -1], [12, 1]]) for (let i = 0; i < 6; i++) {
+        R('#4fd6ee', bx + s * i * 1.6, -33 - i * 2.2 + bob, 2, 3); if (i % 2) R('#c9fbff', bx + s * i * 1.6 + s * 2, -36 - i * 2.2 + bob, 1.5, 4);
+      }
+      for (let i = 0; i < 6; i++) R('#c9fbff', Math.sin(t + i * 2) * 18, -8 - ((t * 9 + i * 9) % 34), 1, 1);
+    } else if (m.type === 'thorn') {
+      for (const x of [-15, -6, 5]) { R(ink, x, -8, 7, 8); R('#5d6b42', x + 1, -8, 5, 7); }
+      ball('#56793f', '#83a95c', -3, -18, 17, 13);
+      for (const [x, y, h] of [[-15, -27, 8], [-7, -32, 10], [2, -32, 10], [9, -26, 8]]) for (let i = 0; i < h; i += 1) { const w = 1 + i * 0.6; R(ink, x - w / 2 - 0.5, y + i - 2, w + 1, 1); R('#e5dab0', x - w / 2, y + i - 2, w, 1); }
+      ball('#86a566', '#b0cc88', 16, -13 + bob, 8, 7); R('#ffcc33', 19, -16 + bob, 3, 2.5); R(ink, 20, -16 + bob, 1, 2.5); R(ink, 17, -10 + bob, 7, 1); R('#fff', 18, -10 + bob, 1.5, 2);
+    } else { // Vharzul
+      oval(g, '#8a3cff22', 0, -30, 46, 34);
+      const flap = Math.sin(t * 3) * 6;
+      for (const s of [-1, 1]) for (let i = 0; i < 24; i++) {
+        const x = s * (10 + i * 1.7), y = -44 - Math.sin(i / 24 * 3.14) * 13 - flap * i / 24;
+        R(ink, x - 1.5, y - 1.5, 3.5, 25 - i * 0.6); R(i % 7 ? '#4a2080' : '#8a4ad8', x - 0.5, y, 1.8, 21 - i * 0.6 + (i % 7 === 0 ? 3 : 0));
+        R('#b77aff', x - 0.5, y, 1.8, 1.5);
+      }
+      for (let i = 0; i < 9; i++) ball('#3a2166', '#5f3aa0', -16 - i * 3, -10 + Math.sin(t * 3 + i * 0.6) * 3 + i * 0.5, 8 - i * 0.7, 6 - i * 0.55);
+      for (const x of [-14, 8]) { ball('#3a2166', '#5f3aa0', x + 3, -8, 6, 8); R(ink, x, -3, 10, 4); R('#e8d9ff', x + 7, -2, 2, 3); }
+      ball('#4a2a80', '#7a4cc0', 0, -22, 17, 16); for (let i = 0; i < 5; i++) O('#a87ae0', 5, -30 + i * 5, 6 - i * 0.5, 2);
+      for (let i = 0; i < 4; i++) ball('#4a2a80', '#7a4cc0', 8 + i * 4, -36 - i * 5 + bob, 7, 7);
+      ball('#4a2a80', '#7a4cc0', 24, -56 + bob, 9, 7.5); ball('#4a2a80', '#7a4cc0', 33, -53 + bob, 6, 4.5);
+      for (let i = 0; i < 10; i++) { R('#d9c8ff', 20 - i * 1.2, -62 - i * 1.3 + bob, 3.5 - i * 0.25, 2.5); R('#b49be8', 26 - i * 0.9, -63 - i + bob, 2.5, 2); }
+      R('#ff4de1', 27, -59 + bob, 4, 2.5); R('#fff', 29, -59 + bob, 1, 2.5);
+      for (let i = 0; i < 4; i++) R('#fff', 30 + i * 2.5, -50 + bob, 1, 2);
+      if (m.state === 'windup') oval(g, '#ff4de188', 41, -50 + bob, 4, 4);
     }
-    if (m.hp < m.maxHp) {
-      const top = y - (m.type === 'thorn' ? 36 : 28);
-      rect(g, ink, x - 10, top, 20, 3); rect(g, '#e4483c', x - 9, top + 1, Math.max(0, Math.ceil(18 * m.hp / m.maxHp)), 1);
-    }
+    g.restore();
   }
 };

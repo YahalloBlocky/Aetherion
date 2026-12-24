@@ -37,6 +37,14 @@ Aether.characters = {
     });
   },
 
+  // userId null = the guest character in this browser.
+  async remove(userId) {
+    if (!userId) { localStorage.removeItem(this.GUEST_KEY); return; }
+    const gone = Aether.firebase.db.collection('characters').doc(userId).delete();
+    const late = new Promise((_, no) => setTimeout(() => no(new Error('No reply from the server yet.')), 10000));
+    await Promise.race([gone, late]);
+  },
+
   loadGuest() {
     try { return JSON.parse(localStorage.getItem(this.GUEST_KEY)); } catch { return null; }
   },

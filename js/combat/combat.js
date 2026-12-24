@@ -3,14 +3,15 @@
 Aether.combat = {
   MAX_MP: 100,
 
-  init(map) {
+  init() { this.weapon = 'sword'; this.dummies = []; },
+
+  load(map) {
     this.map = map;
-    this.weapon = 'sword';
-    this.dummies = [[24.6, 19.6], [26.2, 21.8], [24.6, 24.4]].map(([x, y]) => ({ x: x * 16, y: y * 16, hp: 100, hurt: 0, down: 0 }));
-    this.reset();
+    this.dummies = map.id !== 'linden' ? [] : [[24.6, 19.6], [26.2, 21.8], [24.6, 24.4]].map(([x, y]) => ({ x: x * 16, y: y * 16, hp: 100, hurt: 0, down: 0 }));
+    this.effects = []; this.shots = []; this.numbers = [];
   },
 
-  targets() { return this.dummies.concat(Aether.monsters.list); },
+  targets() { return this.dummies.concat(Aether.monsters.list.filter(m => m.state !== 'dead')); },
 
   float(x, y, text, color, critical) { this.numbers.push({ x, y, text, color, critical, life: 0.9 }); },
 
@@ -95,11 +96,13 @@ Aether.combat = {
     const rank = skill ? 1 + 0.12 * (P.data.skills[skill] - 1) : 1;
     const mastery = 1 + (P.masteryLevel() - 1) * 0.01;
     const critical = Math.random() < Math.min(0.6, stats.tec / 100);
-    const amount = Math.max(1, Math.round(s.damage * power * rank * mastery * (0.9 + Math.random() * 0.2) * (critical ? 1.8 + (stats.tec - 5) * 0.01 : 1)) - (d.defense || 0));
+    const cursed = P.data.mark ? 1.12 : 1;
+    const amount = Math.max(1, Math.round(s.damage * cursed * power * rank * mastery * (0.9 + Math.random() * 0.2) * (critical ? 1.8 + (stats.tec - 5) * 0.01 : 1)) - (d.defense || 0));
     if (monster) P.addMastery(1);
-    d.hp -= amount; d.hurt = 0.15;
     this.numbers.push({ x: d.x + Math.random() * 10 - 5, y: d.y - 26, text: critical ? amount + '!' : String(amount), critical, life: 0.8 });
-    if (d.hp <= 0) { if (d.onDeath) d.onDeath(); else d.down = 3; } // dummies stand up again
+    if (monster) return Aether.monsters.hurt(d, amount);
+    d.hp -= amount; d.hurt = 0.15;
+    if (d.hp <= 0) d.down = 3; // dummies stand up again
   },
 
   update(dt, player) {
@@ -173,19 +176,37 @@ Aether.combat = {
 
   drawGround(g) {
     g.save();
+    const now = performance.now() / 1000;
     for (const e of this.effects) {
-      const s = e.s, fade = e.life / e.max;
-      g.strokeStyle = g.fillStyle = s.color;
-      if (e.wait > 0) {
-        g.globalAlpha = 0.25; g.beginPath(); g.arc(e.x, e.y, s.radius, 0, Math.PI * 2); g.fill();
-        g.globalAlpha = 0.9; g.beginPath(); g.arc(e.x, e.y, s.radius * (1 - e.wait / s.delay), 0, Math.PI * 2); g.stroke();
-      } else if (s.shape === 'arc') {
-        g.globalAlpha = fade; g.lineWidth = 4;
-        g.beginPath(); g.arc(e.x, e.y - 8, s.range - 3, e.angle - s.arc / 2, e.angle + s.arc / 2); g.stroke();
-        if (s.arc < 1) { g.beginPath(); g.moveTo(e.x, e.y - 8); g.lineTo(e.x + Math.cos(e.angle) * s.range, e.y - 8 + Math.sin(e.angle) * s.range); g.stroke(); }
-      } else {
-        g.globalAlpha = fade * 0.55; g.beginPath(); g.arc(e.x, e.y, s.radius * (1.1 - fade * 0.4), 0, Math.PI * 2); g.fill();
-        g.globalAlpha = fade; g.lineWidth = 3; g.stroke();
+      const s = e.s, fade = Math.min(1, e.life / e.max);
+      g.strokeStyle = g.fillStyle = s.color; g.lineWidth = 1;
+      const circle = (r, alpha, stroke) => { g.globalAlpha = alpha; g.beginPath(); g.arc(e.x, e.y, Math.max(0, r), 0, 6.29); stroke ? g.stroke() : g.fill(); };
+      if (e.wait > 0) {                      // magic circle while a spell charges
+        circle(s.radius, 0.22); circle(s.radius, 1, true); circle(s.radius * 0.7, 0.8, true);
+        g.globalAlpha = 0.8;
+        for (let i = 0; i < 6; i++) {
+          const a = now * 2 + i * 1.047;
+          g.beginPath(); g.moveTo(e.x + Math.cos(a) * s.radius, e.y + Math.sin(a) * s.radius);
+          g.lineTo(e.x + Math.cos(a + 2.094) * s.radius, e.y + Math.sin(a + 2.094) * s.radius); g.stroke();
+        }
+      } else if (s.shape === 'arc') {         // crescent slash
+        const cy = e.y - 12, sweep = s.arc * (1.15 - fade * 0.3), a0 = e.angle - sweep / 2, a1 = e.angle + sweep / 2;
+        const crescent = (outer, inner, color, alpha) => {
+          g.globalAlpha = alpha; g.fillStyle = color; g.beginPath();
+          g.arc(e.x, cy, outer, a0, a1); g.arc(e.x - Math.cos(e.angle) * 4, cy - Math.sin(e.angle) * 4, inner, a1, a0, true); g.fill();
+        };
+        crescent(s.range + 3, s.range * 0.55, s.color, fade * 0.45);
+        crescent(s.range + 1, s.range * 0.78, '#ffffff', fade);
+        if (s.arc < 1) { g.globalAlpha = fade; g.fillRect(e.x, cy, 0, 0); g.save(); g.translate(e.x, cy); g.rotate(e.angle); g.fillRect(6, -1.5, s.range - 4, 3); g.restore(); }
+      } else {                               // burst with flying sparks
+        const grow = 1.15 - fade * 0.45;
+        circle(s.radius * grow, fade * 0.4); circle(s.radius * grow * 0.55, fade * 0.7);
+        g.lineWidth = 2.5; circle(s.radius * grow, fade, true);
+        g.fillStyle = '#fff'; g.globalAlpha = fade;
+        for (let i = 0; i < 14; i++) {
+          const a = i * 0.45, r = s.radius * grow * (0.6 + (i % 3) * 0.25), h = (i % 4) * 2 + 3;
+          g.fillRect(e.x + Math.cos(a) * r, e.y + Math.sin(a) * r - h * (1 - fade) * 2, 1.5, h * fade);
+        }
       }
     }
     g.restore();
@@ -193,11 +214,20 @@ Aether.combat = {
 
   drawShots(g) {
     for (const p of this.shots) {
-      g.save(); g.translate(p.x, p.y - 8); g.rotate(p.angle);
-      g.fillStyle = p.s.color;
-      const long = p.s.shape === 'line' ? 22 : p.s.splash ? 8 : 12, wide = p.s.shape === 'line' ? 8 : p.s.splash ? 8 : 2;
-      g.fillRect(-long / 2, -wide / 2, long, wide);
-      g.fillStyle = '#fff'; g.fillRect(long / 2 - 3, -1, 3, 2);
+      g.save(); g.translate(p.x, p.y - 12); g.rotate(p.angle);
+      const poly = (color, points, alpha = 1) => { g.globalAlpha = alpha; g.fillStyle = color; g.beginPath(); points.forEach(([x, y], i) => i ? g.lineTo(x, y) : g.moveTo(x, y)); g.fill(); };
+      if (p.s.shape === 'line') {            // ice lance
+        poly(p.s.color, [[-34, 0], [-6, -9], [12, 0], [-6, 9]], 0.3);
+        poly('#3f9fe8', [[-16, 0], [-2, -6], [15, 0], [-2, 6]]); poly('#c9f4ff', [[-10, 0], [0, -3], [13, 0], [0, 3]]); poly('#fff', [[-4, 0], [2, -1], [10, 0], [2, 1]]);
+        for (let i = 0; i < 4; i++) poly('#fff', [[-18 - i * 6, -5 + (i * 7) % 11], [-16 - i * 6, -7 + (i * 7) % 11], [-14 - i * 6, -5 + (i * 7) % 11], [-16 - i * 6, -3 + (i * 7) % 11]], 0.8);
+      } else if (p.s.splash) {
+        poly(p.s.color, [[-20, 0], [-2, -5], [6, 0], [-2, 5]], 0.5);
+        g.globalAlpha = 0.45; g.fillStyle = p.s.color; g.beginPath(); g.arc(0, 0, 7, 0, 6.29); g.fill();
+        g.globalAlpha = 1; g.fillStyle = '#f1e2ff'; g.beginPath(); g.arc(0, 0, 3.5, 0, 6.29); g.fill();
+      } else {                               // arrow
+        poly('#8a5a34', [[-10, -0.7], [5, -0.7], [5, 0.7], [-10, 0.7]]); poly('#e6ecfa', [[4, -2.5], [10, 0], [4, 2.5]]);
+        poly(p.s.color, [[-12, -3], [-7, 0], [-12, 3], [-9, 0]]); poly(p.s.color, [[-26, 0], [-12, -1], [-12, 1]], 0.6);
+      }
       g.restore();
     }
   },

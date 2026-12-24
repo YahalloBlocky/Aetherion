@@ -17,5 +17,5 @@ Aether.config = {
   DODGE_COST: 25,         // stamina
   JUMP_COST: 15,
   CAMERA_SHARPNESS: 10,   // higher = camera sticks closer to the player
-  VIEW_SIZE: 210          // about this many game pixels fit the short side of the screen
+  VIEW_SIZE: 220          // about this many game pixels fit the short side of the screen
 };

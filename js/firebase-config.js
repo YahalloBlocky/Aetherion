@@ -5,7 +5,6 @@ Aether.firebaseConfig = {
   apiKey: 'AIzaSyB0yqfejmooYeJBPkun71zGoldRuJDFgy0',
   authDomain: 'aetherion-38344.firebaseapp.com',
   projectId: 'aetherion-38344',
-  databaseURL: 'https://aetherion-38344-default-rtdb.asia-southeast1.firebasedatabase.app/',
+  databaseURL: 'https://aetherion-38344-default-rtdb.asia-southeast1.firebasedatabase.app/',   // from Realtime Database, needed for multiplayer
   appId: '1:552878728229:web:794f84649f80924e8c8bcc'
 };
-

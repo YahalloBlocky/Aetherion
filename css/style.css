@@ -72,7 +72,7 @@ body:not(.in-game) :is(#title-tag,#map-box,#menu-btn,#hint,.act,.stick,#labels){
   .panel.wide .option button{height:30px;padding:0}
 }
 select{font:inherit;background:#0f1626;color:#f4ecd0;border:2px solid #9fb4d8;border-radius:6px;padding:4px}
-@media (max-height:420px){#menu .panel{gap:5px;padding:8px}#menu button{padding-block:4px}#menu p{display:none}}
+@media (max-height:420px){#menu .panel{gap:5px;padding:8px}#menu button{padding-block:4px}#menu p:not(#save-msg){display:none}}
 #death{position:fixed;inset:0;z-index:1;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:8px;background:#2a0610c0;pointer-events:none}
 #death b{font-size:30px}
 @media (max-height:420px){#menu .panel{max-width:440px;display:grid;grid-template-columns:1fr 1fr}#menu h1,#bag{grid-column:1/-1}}
@@ -92,3 +92,35 @@ button.on{background:#4a6ab0}
 #menu{overflow:auto}
 .act *{pointer-events:none}
 .stm i{background:#c9a227}
+/* world, quests, chat and social */
+#tracker{position:fixed;right:calc(8px + env(safe-area-inset-right));top:calc(100px + env(safe-area-inset-top));max-width:150px;background:#141d35b8;border-radius:8px;padding:4px 7px;font:11px/1.4 system-ui,sans-serif;white-space:pre-line;pointer-events:none}
+#tracker:empty{display:none}
+#toast{position:fixed;left:50%;top:22%;transform:translateX(-50%);background:#141d35ee;border:2px solid #e2c56a;border-radius:8px;padding:6px 14px;font:bold 12px/1.5 system-ui,sans-serif;text-align:center;white-space:pre-line;width:max-content;max-width:80vw;pointer-events:none;z-index:1}
+#talk-btn{position:fixed;left:50%;top:63%;transform:translateX(-50%);z-index:1;background:#24365cf2;border-color:#e2c56a;border-radius:20px;font:bold 13px system-ui,sans-serif;white-space:nowrap}
+#chat{position:fixed;left:calc(8px + env(safe-area-inset-left));top:calc(104px + env(safe-area-inset-top));width:min(290px,60vw);display:flex;flex-direction:column;align-items:flex-start;gap:4px;pointer-events:none;font:11px/1.45 system-ui,sans-serif}
+#chat>*{pointer-events:auto}
+#chat-log{max-height:120px;overflow:hidden;max-width:100%;overflow-wrap:anywhere;pointer-events:none}
+#chat-log div{background:#141d35c9;border-radius:4px;padding:0 5px;margin-top:2px;width:fit-content;max-width:100%}
+#chat-log .party{color:#8fe3ff}#chat-log .whisper{color:#f0a6ff}#chat-log .world{color:#ffd98a}#chat-log .system{color:#9df59d}
+#chat-btn{padding:3px 10px;font-size:11px}
+#chat-form{display:grid;grid-template-columns:1fr auto auto;gap:4px;width:100%;background:#141d35ee;border:2px solid #9fb4d8;border-radius:8px;padding:5px}
+#chat-form select{grid-column:1/3}#chat-form #chat-close{grid-column:3;grid-row:1}
+#chat-form input{grid-column:1/3;min-width:0}#chat-form p{grid-column:1/-1;color:#ffb4b4}
+#chat-form button{padding:3px 8px}
+.row-line b small{display:block;font-weight:normal;font-size:10px;opacity:.75}
+.row-line.wrap{flex-wrap:wrap}.row-line.wrap button{padding:3px 7px;font-size:11px}
+.world{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));grid-auto-rows:54px;gap:6px;max-width:620px;width:100%}
+.place{display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;background:#2c5a3a;border:2px solid #9fb4d8;border-radius:8px;font:bold 10px system-ui,sans-serif;padding:2px}
+.place.unknown{background:#1b2748;opacity:.6}.place.here{border-color:#ffe14d;background:#35518a}
+.place small{font-weight:normal;opacity:.8}
+body:not(.in-game) :is(#tracker,#chat,#talk-btn,#toast){display:none}
+/* orb style skill buttons */
+.skill{box-shadow:inset 0 0 14px currentColor,0 0 8px currentColor;border-color:currentColor;background:radial-gradient(circle at 35% 28%,#ffffff55,#141d35e8 62%)}
+.skill svg{filter:drop-shadow(0 0 3px currentColor)}
+#attack-btn{border-color:#e2c56a;background:radial-gradient(circle at 35% 28%,#ffffff40,#3a2440e8 65%);box-shadow:0 0 8px #e2c56a88}
+#preview{width:120px;height:150px}
+@media (max-height:500px){.panel.wide #preview{width:72px;height:90px}#tracker{max-width:130px;font-size:10px}#chat{top:calc(96px + env(safe-area-inset-top));width:min(260px,34vw)}#chat-log{max-height:64px}}
+@media (orientation:portrait){#talk-btn{top:54%}}
+/* reset character */
+button.danger{background:#5c1f2b;border-color:#ff7b88}
+#wipe-box{display:flex;flex-direction:column;gap:6px;border:2px solid #ff7b88;border-radius:8px;padding:8px;font-size:11px;line-height:1.5;grid-column:1/-1}
