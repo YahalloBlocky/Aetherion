@@ -16,19 +16,21 @@
   let character = null; // set after logging in; the game waits until then
   const player = new Aether.Player(0, 0, Aether.defaultAppearance);
 
-  // Draw the world at a small resolution and scale by a whole number, so pixels stay crisp.
-  // Each game unit is DETAIL art pixels.
+  // The world is drawn at the screen's own resolution, so characters stay sharp.
+  // view.art = screen pixels per game unit. Scenery keeps its pixel-art edges.
   function resize() {
     const ratio = window.devicePixelRatio || 1, detail = Aether.art.DETAIL;
-    const scale = Math.max(1, Math.round(Math.min(innerWidth, innerHeight) * ratio / (C.VIEW_SIZE * detail)));
-    canvas.width = Math.ceil(innerWidth * ratio / scale);
-    canvas.height = Math.ceil(innerHeight * ratio / scale);
-    view.width = canvas.width / detail; view.height = canvas.height / detail;
-    view.cssScale = scale * detail / ratio;   // screen pixels per game unit
-    canvas.style.width = canvas.width * scale / ratio + 'px';
-    canvas.style.height = canvas.height * scale / ratio + 'px';
+    let zoom = Math.max(detail, Math.min(innerWidth, innerHeight) * ratio / C.VIEW_SIZE);
+    if (Math.abs(zoom / detail - Math.round(zoom / detail)) < 0.12) zoom = Math.round(zoom / detail) * detail;
+    canvas.width = Math.ceil(innerWidth * ratio);
+    canvas.height = Math.ceil(innerHeight * ratio);
+    view.width = canvas.width / zoom; view.height = canvas.height / zoom;
+    view.cssScale = zoom / ratio;   // screen pixels per game unit
+    view.art = zoom;
+    canvas.style.width = innerWidth + 'px';
+    canvas.style.height = innerHeight + 'px';
     g.imageSmoothingEnabled = false;
-    labels.width = Math.ceil(innerWidth * ratio); labels.height = Math.ceil(innerHeight * ratio);
+    labels.width = canvas.width; labels.height = canvas.height;
     labels.style.width = innerWidth + 'px'; labels.style.height = innerHeight + 'px';
     view.ratio = ratio;
     if (map) camera.follow(player, view, map, 0, true);
@@ -74,9 +76,13 @@
   }
 
   function update(dt) {
-    const move = player.alive ? input.moveVector() : { x: 0, y: 0 };
+    // Menus never pause the world. They only stop YOUR controls.
+    const busy = Aether.menu.open;
+    if (busy) { input.jumpQueued = input.dodgeQueued = false; if (controls.aim || controls.released.length) controls.clear(); controls.blockHeld = false; }
+    const move = player.alive && !busy ? input.moveVector() : { x: 0, y: 0 };
     if (!player.alive) {
       input.jumpQueued = input.dodgeQueued = false; controls.clear();
+      if (Aether.menu.open) Aether.menu.toggle(false); // show the death screen
       if ((combat.deadFor -= dt) <= 0) { revive(); return; }
     }
     death.hidden = player.alive;
@@ -85,24 +91,32 @@
     if (input.dodgeQueued) { player.startDodge(move); input.dodgeQueued = false; }
     if (input.jumpQueued) { player.startJump(); input.jumpQueued = false; }
     const held = controls.facing();
-    player.update(dt, move, held === null ? aimAngle() : held, map);
+    player.update(dt, move, busy ? null : held === null ? aimAngle() : held, map);
     const exit = player.alive && map.exits.find(e => player.x > e.x && player.x < e.x + e.w && player.y > e.y && player.y < e.y + e.h);
     if (exit) return loadMap(exit.to, { N: 'S', S: 'N', E: 'W', W: 'E' }[exit.side]);
-    controls.update(player, mousePoint());
+    if (!busy) controls.update(player, mousePoint());
     monsters.update(dt, player);
     combat.update(dt, player);
     if (sweeper) sweeper.update(dt, player);
   }
 
-  // Show a Talk button when someone is close.
+  // Show a button when someone, or something to collect, is close.
   function findNear() {
-    const found = character && player.alive && !Aether.menu.open && map.npcs.find(n => Math.hypot(n.x - player.x, n.y - player.y) < 28);
+    let found = null;
+    if (character && player.alive && !Aether.menu.open) {
+      found = map.npcs.find(n => Math.hypot(n.x - player.x, n.y - player.y) < 28) ||
+        map.nodes.find(n => Math.hypot(n.x - player.x, n.y - player.y) < 24 && Aether.gathering.ready(n));
+    }
     if (found === near && talkButton.hidden === !found) return;
     near = found || null;
     talkButton.hidden = !near;
-    if (near) talkButton.textContent = (near.object ? 'Read ' : 'Talk to ') + near.name + (isTouch ? '' : ' (E)');
+    if (near) talkButton.textContent = (near.kind ? Aether.gathering.KINDS[near.kind].verb : (near.object ? 'Read ' : 'Talk to ') + near.name) +
+      (isTouch ? '' : ' (' + Aether.keys.label('talk') + ')');
   }
-  const talk = () => { if (near && !Aether.menu.open) Aether.panel.talk(near); };
+  const talk = () => {
+    if (!near || Aether.menu.open) return;
+    if (near.kind) Aether.gathering.collect(near); else Aether.dialogue.open(near);
+  };
 
   // Text is drawn on a second, full-resolution canvas so it stays sharp.
   function text(value, x, y, color, size, pill) {
@@ -119,7 +133,7 @@
   function bubble(id, x, y) {
     const b = social.bubbles.get(id);
     if (!b || b.until < Date.now()) return;
-    text(b.text.length > 40 ? b.text.slice(0, 39) + '…' : b.text, x, y - 44, '#fff7d6', 11, true);
+    text(b.text.length > 40 ? b.text.slice(0, 39) + '…' : b.text, x, y - 56, '#fff7d6', 11, true);
   }
 
   let fps = 60;
@@ -136,6 +150,7 @@
     g.fillStyle = '#16241c';
     g.fillRect(0, 0, canvas.width, canvas.height);
     g.setTransform(d, 0, 0, d, -camX * d, -camY * d);
+    g.imageSmoothingEnabled = false;
     g.drawImage(map.picture, 0, 0, map.pixelWidth, map.pixelHeight);
 
     // Only draw what is on screen, sorted so lower things cover higher things.
@@ -150,6 +165,8 @@
     const depth = o => o.low && pz > 0 ? o.baseY - 24 : o.baseY;
     visible.sort((a, b) => depth(a) - depth(b));
     if (sweeper) sweeper.draw(g);
+    const shake = combat.shake > 0 && Aether.settings.data.shake ? combat.shake * 14 : 0;
+    if (shake) g.translate((Math.random() - 0.5) * shake, (Math.random() - 0.5) * shake);
     combat.drawGround(g);
     monsters.drawWarnings(g);
     monsters.drawLoot(g);
@@ -164,16 +181,27 @@
       if (o.npc) {
         const n = o.npc;
         if (n.object) g.drawImage(n.image, n.x - 8, n.y - 21, 16, 24);
-        else { Aether.art.oval(g, '#0004', n.x, n.y - 0.5, 8, 2.5); g.drawImage(n.image, n.x - 12, n.y - 29, 24, 30); }
+        else {
+          Aether.art.oval(g, '#0004', n.x, n.y - 0.5, 9, 3);
+          Aether.sprites.place(g, Aether.sprites.get(n.sheet, 'down', 'idle', Math.floor(performance.now() / 320 + n.x) % 4), n.x, n.y);
+        }
         continue;
       }
       if (o.other) { const q = o.other; q.draw(g, snap(q.x), snap(q.y), q.z); continue; }
-      if (o.isPlayer) { player.draw(g, snap(px), snap(py), pz); continue; }
+      if (o.isPlayer) { player.draw(g, snap(px), snap(py), pz); combat.drawAuras(g, snap(px), snap(py) - pz); continue; }
       // Fade trees and houses that hide the player.
       const hides = o.baseY > py && px > o.x && px < o.x + o.w && py - 10 > o.y && o.h > 24;
       g.globalAlpha = hides ? 0.55 : 1;
-      g.drawImage(o.image, o.x, o.y, o.w, o.h);
+      let image = o.image;
+      const full = !o.node || Aether.gathering.ready(o.node);
+      if (!full) { if (o.node.kind === 'chest') image = Aether.tiles.prop('chestopen').image; else g.globalAlpha = 0.5; }
+      g.drawImage(image, o.x, o.y, o.w, o.h);
       g.globalAlpha = 1;
+      if (o.node && full && character) { // a twinkle says "you can collect this"
+        const t = (performance.now() / 900 + o.x * 0.13) % 1, size = Math.sin(t * Math.PI) * 3;
+        const sx = o.node.x + 4, sy = o.y + 4;
+        g.fillStyle = '#fff6c0'; g.fillRect(sx - size, sy - 0.4, size * 2, 0.8); g.fillRect(sx - 0.4, sy - size, 0.8, size * 2);
+      }
     }
 
     combat.drawShots(g);
@@ -189,11 +217,11 @@
     for (const npc of map.npcs) {
       if (Math.hypot(npc.x - px, npc.y - py) > 170) continue;
       const mark = journal.marker(npc.id);
-      text(npc.name, npc.x, npc.y - (npc.object ? 27 : 34), '#bfe8ff', 11, true);
-      if (mark) text(mark, npc.x, npc.y - (npc.object ? 37 : 45), '#ffe14d', 20);
+      text(npc.name, npc.x, npc.y - (npc.object ? 27 : 44), '#bfe8ff', 11, true);
+      if (mark) text(mark, npc.x, npc.y - (npc.object ? 37 : 55), '#ffe14d', 20);
     }
-    for (const o of net.others.values()) if (o.ready) { text(o.name, o.x, o.y - 33 - o.z, '#fff', 11, true); bubble(o.id, o.x, o.y - o.z); }
-    if (character) { text(character.name, px, py - 33 - pz, '#9df59d', 11, true); bubble(net.id, px, py - pz); }
+    for (const o of net.others.values()) if (o.ready) { text(o.name, o.x, o.y - 44 - o.z, '#fff', 11, true); bubble(o.id, o.x, o.y - o.z); }
+    if (character) { text(character.name, px, py - 44 - pz, '#9df59d', 11, true); bubble(net.id, px, py - pz); }
     if (combat.dummies.length) text('Training dummies', 25.4 * C.TILE, 17.2 * C.TILE, '#fff', 11, true);
     let boss = null;
     for (const m of monsters.list) {
@@ -217,7 +245,7 @@
       const name = boss.t.name + (boss.hp < boss.maxHp / 2 ? ' (enraged)' : '');
       lg.strokeText(name, innerWidth / 2, y - 11); lg.fillText(name, innerWidth / 2, y - 11);
     }
-    for (const n of combat.numbers) text(n.text, n.x, n.y, n.color || (n.critical ? '#ffd34d' : '#fff'), n.critical ? 16 : 14);
+    if (Aether.settings.data.numbers) for (const n of combat.numbers) text(n.text, n.x, n.y, n.color || (n.critical ? '#ffd34d' : '#fff'), n.critical ? 16 : 14);
     if (Aether.menu.fingers) drawFingers();
 
     // Aim marker
@@ -260,12 +288,13 @@
     last = now;
     if (frameTime > 0) fps += (1 / frameTime - fps) * 0.05;
     if (input.menuQueued) { input.menuQueued = false; if (character) Aether.menu.toggle(); }
-    const paused = !character || Aether.menu.open;
+    const paused = !character;
     if (!paused) {
       waiting += frameTime;
-      while (waiting >= C.STEP) { update(C.STEP); waiting -= C.STEP; }
-    } else if (character && net.active && net.others.size && net.isHost()) {
-      monsters.update(frameTime, { x: -999, y: -999, alive: false }); // others are still playing
+      while (waiting >= C.STEP) {
+        if (combat.freeze > 0) combat.freeze -= C.STEP; else update(C.STEP); // hit-stop: a tiny freeze on big hits
+        waiting -= C.STEP;
+      }
     }
     net.send();
     net.update(frameTime);
@@ -284,6 +313,10 @@
 
   Aether.debug = { player, view }; // handy in the browser console
   input.init(canvas);
+  Aether.title.draw();
+  for (const b of document.querySelectorAll('[data-open]'))
+    b.insertAdjacentHTML('afterbegin', `<img src="${Aether.icons.menu(b.dataset.open)}" alt="">`);
+  document.getElementById('save-btn').insertAdjacentHTML('afterbegin', `<img src="${Aether.icons.menu('save')}" alt="">`);
   combat.init();
   combat.reset();
   Aether.panel.init();
@@ -296,10 +329,13 @@
   Aether.menu.init(() => { player.x = player.previousX = map.spawn.x; player.y = player.previousY = map.spawn.y; camera.follow(player, view, map, 0, true); });
   Aether.pointers.bind(jumpButton, { down: () => { input.jumpQueued = true; }, move() {}, up() {} });
   Aether.pointers.bind(dodgeButton, { down: () => { input.dodgeQueued = true; }, move() {}, up() {} });
+  const tapOpens = (id, tab) => Aether.pointers.bind(document.getElementById(id), { down() {}, move() {}, up: (e, ok) => ok && character && Aether.menu.show(tab) });
+  tapOpens('map-box', 'map'); tapOpens('tracker', 'quests');
+  Aether.settings.init();
   Aether.pointers.bind(talkButton, { down() {}, move() {}, up: (e, ok) => ok && talk() });
-  window.addEventListener('keydown', e => { if (e.code === 'KeyE' && !e.repeat && e.target.tagName !== 'INPUT') talk(); });
-  document.getElementById('hint').textContent = isTouch
-    ? 'Left thumb: move · Right thumb: aim' : 'WASD move · Click attack · Hold 1-3 skills · Space dodge · F jump · E talk';
+  window.addEventListener('keydown', e => { if (Aether.keys.is('talk', e.code) && !e.repeat && e.target.tagName !== 'INPUT') talk(); });
+  if (isTouch) document.getElementById('hint').textContent = 'Left thumb: move · Right thumb: aim';
+  Aether.keys.refresh();
   window.addEventListener('resize', resize);
   if (window.visualViewport) visualViewport.addEventListener('resize', resize);
   resize();

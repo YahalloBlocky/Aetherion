@@ -5,14 +5,14 @@ Aether.progress = {
   STATS: ['hp', 'mp', 'stm', 'str', 'dex', 'agi', 'vit', 'tec', 'luk'], // what you spend points on
   SHOWN: ['hp', 'mp', 'stm', 'str', 'dex', 'agi', 'vit', 'tec', 'luk', 'atk', 'def', 'matk', 'mdef'],
   NAMES: { hp: 'Health Points', mp: 'Magic Points', stm: 'Stamina', str: 'Strength', dex: 'Dexterity', agi: 'Agility', vit: 'Vitality', tec: 'Technique', luk: 'Luck' },
-  HELP: { hp: '+10 max HP', mp: '+6 max MP and stronger magic', stm: '+5 stamina for dodging and jumping', str: 'melee damage',
-    dex: 'attack speed, and damage with bows and knives', agi: 'movement and dodge speed', vit: 'takes less damage, heals faster', tec: 'critical chance and critical damage', luk: 'better item drops and more gold' },
+  HELP: { hp: '+10 max HP', mp: '+6 max MP, magic power', stm: '+5 stamina', str: 'Melee damage',
+    dex: 'Attack speed, bows, knives', agi: 'Move and dodge speed', vit: 'Defense and recovery', tec: 'Critical hits', luk: 'Drops and gold' },
 
   newData() {
-    return { exp: 0, statPoints: 0, skillPoints: 0, points: {}, gold: 0,
-      bag: { sword: 1, bow: 1, staff: 1, daggers: 1, mace: 1, spear: 1, bulwark: 1, potion: 3, ether: 2 },
-      equip: {}, skills: { lance: 1, burst: 1, nova: 1 }, mastery: {}, hp: 100, mp: 100,
-      quests: {}, seen: {}, beast: {}, inn: 'linden', mark: false };
+    return { cls: '', exp: 0, statPoints: 0, skillPoints: 0, points: {}, gold: 0,
+      bag: { potion: 3, ether: 2 },
+      equip: {}, skills: {}, mastery: {}, hp: 100, mp: 100,
+      quests: {}, seen: {}, beast: {}, nodes: {}, inn: 'linden', mark: false };
   },
 
   // Rebuilds a save from stored data, ignoring anything unknown or out of range.
@@ -34,8 +34,12 @@ Aether.progress = {
       const item = Aether.items[raw.equip && raw.equip[slot]];
       if (item && item.type === slot) d.equip[slot] = item.id;
     }
-    for (const id in d.skills) d.skills[id] = Math.max(1, whole(raw.skills && raw.skills[id], 5, 1));
-    for (const w in Aether.CLASS_BY_WEAPON) if (raw.mastery && raw.mastery[w]) d.mastery[w] = whole(raw.mastery[w], 1e7);
+    if (Object.prototype.hasOwnProperty.call(Aether.classes, raw.cls)) d.cls = raw.cls;
+    for (const [id, rank] of Object.entries(raw.skills || {})) {
+      if (d.cls && Aether.classes[d.cls].skills.includes(id)) d.skills[id] = Math.max(1, whole(rank, 5, 1));
+      else d.skillPoints = Math.min(100, d.skillPoints + Math.max(0, whole(rank, 5, 1) - 1)); // refund old skills
+    }
+    for (const w in Aether.WEAPON_NAMES) if (raw.mastery && raw.mastery[w]) d.mastery[w] = whole(raw.mastery[w], 1e7);
     for (const [id, v] of Object.entries(raw.quests || {}))
       if (Aether.quests[id] && v && (v.s === 'active' || v.s === 'done'))
         d.quests[id] = { s: v.s, c: Aether.quests[id].goals.map((g, i) => whole(v.c && v.c[i], g.n)) };
@@ -43,7 +47,25 @@ Aether.progress = {
     for (const id in Aether.monsterTypes) if (raw.beast && raw.beast[id]) d.beast[id] = { s: whole(raw.beast[id].s, 1e6), k: whole(raw.beast[id].k, 1e6) };
     if (Aether.maps[raw.inn]) d.inn = raw.inn;
     d.mark = raw.mark === true;
+    // Only keep chests and veins that are still empty (at most an hour ahead).
+    for (const [key, until] of Object.entries(raw.nodes || {}).slice(0, 200))
+      if (/^[a-z]+:\d+,\d+$/.test(key) && until > Date.now() && until < Date.now() + 3600000) d.nodes[key] = until;
+    if (raw.look && typeof raw.look === 'object') d.look = this.body(raw.look);
     return d;
+  },
+
+  // Only the body and clothing choices, without equipment.
+  body(look) {
+    const clean = Aether.characters.cleanLook(look);
+    return Object.fromEntries(Object.keys(Aether.lookOptions).map(k => [k, clean[k]]));
+  },
+  // Step one appearance option forward or back.
+  changeLook(key, by) {
+    const choices = Aether.lookOptions[key];
+    this.data.look = this.data.look || this.body(this.character.appearance);
+    const i = choices.findIndex(c => c.value === this.data.look[key]);
+    this.data.look[key] = choices[(i + by + choices.length) % choices.length].value;
+    this.changed(true);
   },
 
   load(character, player) {
@@ -51,15 +73,31 @@ Aether.progress = {
     this.player = player;
     this.level = Math.max(1, Math.min(this.MAX_LEVEL, Math.floor(character.level) || 1));
     this.data = this.clean(character.save);
+    const chosen = !this.data.cls && character.cls;
+    if (chosen) this.startClass(character.cls);
+    for (const id of Aether.classes[this.data.cls].skills) this.data.skills[id] = this.data.skills[id] || 1;
+    Aether.skillSlots = Aether.classes[this.data.cls].skills;
+    Aether.combat.reset();
     this.apply();
     player.stamina = player.maxStamina;
     player.hp = this.data.hp > 0 ? Math.min(this.data.hp, player.maxHp) : player.maxHp;
     Aether.combat.mp = Math.min(this.data.mp, Aether.combat.MAX_MP);
+    if (chosen) { player.hp = player.maxHp; Aether.combat.mp = Aether.combat.MAX_MP; Aether.save.mark(true); }
+    Aether.controls.setSlots();
+  },
+
+  // First time with a class: get its weapon. A new adventurer also holds it already.
+  startClass(id) {
+    const d = this.data, weapon = Aether.classes[id].weapon, fresh = !this.character.save;
+    d.cls = id;
+    if (!d.bag[weapon] && d.equip.weapon !== weapon) d.bag[weapon] = 1;
+    if ((fresh || !d.equip.weapon) && d.bag[weapon]) { if (--d.bag[weapon] <= 0) delete d.bag[weapon]; d.equip.weapon = weapon; }
   },
 
   expNeeded(level = this.level) { return Math.round(40 * Math.pow(level, 1.5)); },
   weaponType() { const item = Aether.items[this.data.equip.weapon]; return item ? item.weapon : 'fists'; },
-  className() { return Aether.CLASS_BY_WEAPON[this.weaponType()]; },
+  className() { return Aether.classes[this.data.cls].name; },
+  weaponName(type = this.weaponType()) { return Aether.WEAPON_NAMES[type]; },
   masteryLevel(type = this.weaponType()) { return Math.min(50, 1 + Math.floor(Math.sqrt((this.data.mastery[type] || 0) / 15))); },
 
   // equip can be a "what if" set, used to compare items.
@@ -72,6 +110,8 @@ Aether.progress = {
       const item = Aether.items[equip[slot]];
       if (item) for (const [k, v] of Object.entries(item.stats || {})) s[k] += v;
     }
+    const bonus = this.data.cls ? Aether.classes[this.data.cls].stats : {};
+    for (const [k, v] of Object.entries(bonus)) s[k] += v;
     if (this.data.mark) s.hp = Math.round(s.hp * 0.9); // the Voidmark curse
     const weapon = Aether.items[equip.weapon], type = weapon ? weapon.weapon : 'fists';
     s.atk += (type === 'bow' || type === 'daggers' ? s.dex : s.str) - 5;
@@ -86,11 +126,11 @@ Aether.progress = {
     p.speedBonus = 1 + Math.min(0.25, (s.agi - 5) * 0.004);
     Aether.combat.MAX_MP = s.mp; Aether.combat.mp = Math.min(Aether.combat.mp, s.mp);
     Aether.combat.weapon = this.weaponType();
-    const look = { ...this.character.appearance };
+    const look = { ...(this.data.look || this.character.appearance) };
     for (const [slot, key] of [['weapon', 'gw'], ['head', 'gh'], ['chest', 'gc'], ['legs', 'gl'], ['feet', 'gf']])
       if (this.data.equip[slot]) look[key] = this.data.equip[slot];
     this.look = look;
-    p.sheet = Aether.sprites.build(look);
+    p.setLook(look);
   },
 
   // Call after any change. important = save soon.
@@ -122,7 +162,7 @@ Aether.progress = {
     const type = this.weaponType(), before = this.masteryLevel(type);
     this.data.mastery[type] = (this.data.mastery[type] || 0) + points;
     if (this.masteryLevel(type) > before) {
-      Aether.combat.float(this.player.x, this.player.y - 38, Aether.CLASS_BY_WEAPON[type] + ' mastery ' + this.masteryLevel(type), '#c58bff', true);
+      Aether.combat.float(this.player.x, this.player.y - 38, Aether.WEAPON_NAMES[type] + ' mastery ' + this.masteryLevel(type), '#c58bff', true);
       this.changed(true);
     } else Aether.save.mark(false);
   },

@@ -2,7 +2,7 @@
 // aim, jump, dodge and cast at the same time.
 //
 // Hold a skill, drag to aim, release to cast. Release on "Cancel" to abort.
-// On a computer: hold 1, 2 or 3, aim with the mouse, release. Right-click cancels.
+// On a computer: hold the skill key, aim with the mouse, release. Right-click cancels.
 Aether.controls = {
   DRAG: 56,            // pixels of drag for full range
   aim: null,           // the skill being aimed
@@ -12,13 +12,18 @@ Aether.controls = {
   init(canvas) {
     this.cancelZone = document.getElementById('cancel-zone');
     this.attackButton = document.getElementById('attack-btn');
-    this.buttons = Aether.skillSlots.map((id, i) => {
+    this.buttons = [0, 1, 2].map(i => {
       const b = document.getElementById('skill-' + i);
-      b.title = Aether.skills[id].name + ' (' + (i + 1) + ')';
-      Aether.pointers.bind(b, { down: e => this.begin(id, e.pointerId, e), move: e => this.drag(e), up: (e, ok) => this.end(e.pointerId, ok) });
+      Aether.pointers.bind(b, { down: e => this.begin(Aether.skillSlots[i], e.pointerId, e), move: e => this.drag(e), up: (e, ok) => this.end(e.pointerId, ok) });
       return b;
     });
-
+    this.parryButton = document.getElementById('parry-btn');
+    let parryFinger = null;
+    Aether.pointers.bind(this.parryButton, {
+      down: e => { parryFinger = e.pointerId; this.blockHeld = true; this.parryPressed = true; },
+      move() {},
+      up: e => { if (e.pointerId === parryFinger) this.blockHeld = false; }
+    });
     // Attack: tap or hold. Drag on the button to aim with the same thumb.
     Aether.pointers.bind(this.attackButton, {
       down: e => { this.attackPointer = e.pointerId; this.attackStart = { x: e.clientX, y: e.clientY }; this.attackAngle = null; this.pressed = true; },
@@ -30,23 +35,40 @@ Aether.controls = {
       up: e => { if (e.pointerId === this.attackPointer) { this.attackPointer = null; this.attackAngle = null; } }
     });
 
-    canvas.addEventListener('pointerdown', e => {
-      if (e.pointerType !== 'mouse') return;
-      Aether.input.mouse = { x: e.clientX, y: e.clientY, used: true };
-      if (e.button === 0) { this.mouseAttack = true; this.pressed = true; }
-      if (e.button === 2) this.aim = null;
-    });
-    window.addEventListener('pointerup', e => { if (e.pointerType === 'mouse' && e.button === 0) this.mouseAttack = false; });
+    // Keyboard and mouse, using the player's own bindings (see engine/keys.js).
+    const slot = code => ['skill1', 'skill2', 'skill3'].findIndex(action => Aether.keys.is(action, code));
     window.addEventListener('keydown', e => {
-      const i = ['Digit1', 'Digit2', 'Digit3'].indexOf(e.code);
-      if (i >= 0 && !e.repeat && !this.aim && document.body.classList.contains('playing') && e.target.tagName !== 'INPUT')
-        this.begin(Aether.skillSlots[i], 'key' + i, null);
+      if (e.repeat || !document.body.classList.contains('playing') || e.target.tagName === 'INPUT') return;
+      const i = slot(e.code);
+      if (e.code === 'Mouse2' && this.aim && i < 0) { this.aim = null; return; } // right click cancels
+      if (i >= 0 && !this.aim) this.begin(Aether.skillSlots[i], 'key' + i, null);
+      if (Aether.keys.is('attack', e.code)) { this.mouseAttack = true; this.pressed = true; }
+      if (Aether.keys.is('parry', e.code)) { this.blockHeld = true; this.parryPressed = true; }
     });
     window.addEventListener('keyup', e => {
-      const i = ['Digit1', 'Digit2', 'Digit3'].indexOf(e.code);
+      const i = slot(e.code);
       if (i >= 0) this.end('key' + i, true);
+      if (Aether.keys.is('attack', e.code)) this.mouseAttack = false;
+      if (Aether.keys.is('parry', e.code)) this.blockHeld = false;
     });
     window.addEventListener('blur', () => this.clear());
+  },
+
+  // Put your class's skills on the three buttons.
+  setSlots() {
+    const paths = {
+      slash: 'M20 2l2 2-11 13-2-2zM6 13l5 5-2 2-2-1-3 3-2-2 3-3-1-2z', thrust: 'M22 2l-3 9-2-2-13 13-2-2L15 7l-2-2z',
+      shot: 'M21 3l-1 9-3-3-9 9 1 3-3 1-1-3-3-1 1-3 3 1 9-9-3-3z', magic: 'M13 2c1 5 7 7 7 13a8 7 0 01-16 0c0-3 2-5 3-7 1 2 2 3 3 3 0-4 1-6 3-9z',
+      heal: 'M9 3h6v6h6v6h-6v6H9v-6H3V9h6z', shield: 'M12 2l8 3v6c0 5-3.500 9-8 11-4.500-2-8-6-8-11V5z',
+      dash: 'M11 4l9 8-9 8v-5H8V9h3zM2 7h5v2H2zm0 8h5v2H2z', shout: 'M3 9h4l8-6v18l-8-6H3zm15-2l2-2a10 10 0 010 14l-2-2a7 7 0 000-10z',
+      fist: 'M5 8h3V5h4v1h3V5h4v6l-3 5v5H8v-4l-4-4z'
+    };
+    this.buttons.forEach((b, i) => {
+      const s = Aether.skills[Aether.skillSlots[i]];
+      b.style.color = s.color; b.title = s.name + ' (' + Aether.keys.label('skill' + (i + 1)) + ')'; b.setAttribute('aria-label', s.name);
+      b.querySelector('path').setAttribute('d', paths[s.icon]);
+      b.querySelector('span').textContent = s.name.split(' ').pop();
+    });
   },
 
   begin(id, pointer, e) {
@@ -80,6 +102,7 @@ Aether.controls = {
   clear() {
     this.aim = null; this.attackPointer = null; this.attackAngle = null;
     this.mouseAttack = false; this.pressed = false; this.released = [];
+    this.blockHeld = false; this.parryPressed = false;
     if (this.cancelZone) this.cancelZone.hidden = true;
   },
 
@@ -99,6 +122,7 @@ Aether.controls = {
 
   update(player, mousePoint) {
     const combat = Aether.combat;
+    if (this.parryPressed) { this.parryPressed = false; combat.startParry(player); }
     for (const cast of this.released.splice(0)) {
       const a = this.resolve(cast, player, mousePoint);
       combat.useSkill(player, a.id, a.angle, a.distance);
@@ -110,10 +134,11 @@ Aether.controls = {
   draw() {
     const combat = Aether.combat;
     this.buttons.forEach((b, i) => {
-      const id = Aether.skillSlots[i], s = Aether.skills[id], left = combat.cooldowns[id];
+      const id = Aether.skillSlots[i], s = Aether.skills[id], left = combat.cooldowns[id] || 0;
       b.querySelector('em').style.height = (left / s.cooldown * 100) + '%';
       b.querySelector('b').textContent = left > 0 ? Math.ceil(left) : '';
       b.classList.toggle('empty', combat.mp < s.mp);
     });
+    this.parryButton.querySelector('em').style.height = (combat.parryWait / 0.9 * 100) + '%';
   }
 };

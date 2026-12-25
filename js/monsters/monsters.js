@@ -18,7 +18,7 @@ Aether.monsters = {
 
   spawn(m) {
     Object.assign(m, { x: m.homeX, y: m.homeY, hp: m.maxHp, hurt: 0, down: 0, state: 'idle', timer: 1, angle: 1.57,
-      attack: 0, angry: false, seq: 0, seen: 0, tx: 0, ty: 0, armed: 0, mine: false, hitMe: false, netX: m.homeX, netY: m.homeY, stuck: 0 });
+      attack: 0, angry: false, stun: 0, taunted: 0, taunter: null, seq: 0, seen: 0, tx: 0, ty: 0, armed: 0, mine: false, hitMe: false, netX: m.homeX, netY: m.homeY, stuck: 0 });
   },
 
   // Called by combat when your attack lands.
@@ -125,6 +125,8 @@ Aether.monsters = {
     if (!p.alive) return;
     if (a.shape === 'ring' && p.z >= 5) return combat.reward(p, 'Clean jump!');
     if (p.dodgeLeft > 0) return combat.reward(p, 'Perfect dodge!');
+    // Swings and charges can be parried. Ground waves and falling magic cannot.
+    if (combat.parry > 0 && (a.shape === 'swing' || a.shape === 'charge')) return combat.parried(p);
     m.hitMe = true;
     combat.hurtPlayer(p, a.damage, a.magic);
     if (m.t.boss && !p.alive && !Aether.progress.data.mark) {
@@ -140,6 +142,12 @@ Aether.monsters = {
     m.timer -= dt;
     let p = null, distance = Infinity;
     for (const c of targets) { const d = Math.hypot(c.x - m.x, c.y - m.y); if (d < distance) { p = c; distance = d; } }
+    if (m.taunted > 0 && (m.taunted -= dt) > 0 && targets.includes(m.taunter)) { p = m.taunter; distance = Math.hypot(p.x - m.x, p.y - m.y); }
+    if (m.stun > 0) { // interrupted: your opening
+      m.stun -= dt;
+      if (m.state !== 'return') { m.state = 'recover'; m.timer = Math.max(m.stun, 0.1); }
+      return;
+    }
     const fromHome = Math.hypot(m.x - m.homeX, m.y - m.homeY);
     const enraged = t.boss && m.hp < m.maxHp / 2;
 
@@ -155,7 +163,9 @@ Aether.monsters = {
       if (m.state === 'wander') this.move(m, Math.cos(m.angle) * t.speed * 0.4 * dt, Math.sin(m.angle) * t.speed * 0.4 * dt);
     } else if (m.state === 'chase') {
       const flee = t.behavior === 'passive' && !t.unique && m.hp < m.maxHp * 0.25;
-      if (!p || fromHome > 190 || distance > 240) { m.state = 'return'; m.angry = false; return; }
+      // Once you have hit it, a monster stays in the fight much longer.
+      const leash = m.angry ? 520 : 260, reach = m.angry ? 320 : 230;
+      if (!p || fromHome > leash || distance > reach) { m.state = 'return'; m.angry = false; return; }
       if (flee) { this.walkTo(m, m.x * 2 - p.x, m.y * 2 - p.y, t.speed * 1.3, dt); return; }
       const usable = t.attacks.map((a, i) => i).filter(i => distance < t.attacks[i].range * 0.9 + 6);
       if (usable.length && m.timer <= 0) {
@@ -177,8 +187,14 @@ Aether.monsters = {
     } else if (m.state === 'recover') { // your opening to counter
       if (m.timer <= 0) { m.state = 'chase'; m.timer = enraged ? 0.05 : 0.3; }
     } else if (m.state === 'return') {
-      if (this.walkTo(m, m.homeX, m.homeY, t.speed * 1.6, dt) < 4) { m.hp = m.maxHp; m.state = 'idle'; m.timer = 1; }
-      else if ((m.stuck += dt) > 8) this.spawn(m);
+      // Hit it again and it turns back. It heals slowly, not all at once.
+      if (m.angry && p && distance < 260) { m.state = 'chase'; m.timer = 0.3; return; }
+      m.hp = Math.min(m.maxHp, m.hp + m.maxHp * 0.04 * dt);
+      if (fromHome >= 4) {
+        this.walkTo(m, m.homeX, m.homeY, t.speed * 1.2, dt);
+        if ((m.stuck += dt) > 8) { m.x = m.homeX; m.y = m.homeY; m.stuck = 0; } // caught on scenery
+      } else if (m.hp >= m.maxHp) { m.state = 'idle'; m.timer = 1; }
+      else if (p && distance < t.sight && t.behavior === 'aggressive') { m.state = 'chase'; m.timer = 0.4; }
     }
     if (m.state !== 'return') m.stuck = 0;
   },
@@ -208,6 +224,7 @@ Aether.monsters = {
     for (const m of this.list) {
       if (m.state !== 'windup') continue;
       const a = m.t.attacks[m.attack], done = Math.max(0, Math.min(1, 1 - m.timer / a.windup));
+      const canParry = a.shape === 'swing' || a.shape === 'charge'; // gold edge = parryable
       g.save(); g.fillStyle = g.strokeStyle = a.magic ? '#b05cff' : '#ff3b30';
       if (a.shape === 'meteor') g.translate(m.tx, m.ty - 2); else g.translate(m.x, m.y - 2);
       const shape = size => {
@@ -218,7 +235,7 @@ Aether.monsters = {
         else { g.rotate(m.angle); g.rect(0, -a.width / 2, a.range * size, a.width); g.rotate(-m.angle); }
       };
       g.globalAlpha = 0.2; shape(1); g.fill();
-      g.globalAlpha = 0.9; g.lineWidth = 1; g.stroke();
+      g.globalAlpha = 0.95; g.lineWidth = canParry ? 1.5 : 1; if (canParry) g.strokeStyle = '#ffd34d'; g.stroke();
       g.globalAlpha = 0.35; shape(done); g.fill();
       g.restore();
     }

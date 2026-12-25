@@ -18,7 +18,7 @@ Aether.save = {
   snapshot() {
     const P = Aether.progress, c = P.character;
     P.data.hp = Math.ceil(P.player.hp); P.data.mp = Math.floor(Aether.combat.mp);
-    return { name: c.name, appearance: c.appearance, level: P.level, save: JSON.parse(JSON.stringify(P.data)) };
+    return { name: c.name, appearance: c.savedAppearance || c.appearance, level: P.level, save: JSON.parse(JSON.stringify(P.data)) };
   },
 
   // Returns a message. It only says "saved" after the database has confirmed.
@@ -39,7 +39,10 @@ Aether.save = {
       return 'Game saved successfully!';
     } catch (error) {
       this.dirty = true;
-      return 'Save failed. ' + Aether.accounts.explain(error);
+      const code = error.code || 'no-reply';
+      if (code !== 'permission-denied') this.mark(true); // a weak connection: try again shortly
+      console.warn('Save failed', error);
+      return 'Save failed. ' + Aether.accounts.explain(error) + ' (' + code + ')';
     } finally { this.busy = false; }
   }
 };

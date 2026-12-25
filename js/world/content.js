@@ -7,7 +7,7 @@
   Aether.npcs = {
     maren: npc('Elder Maren', 'Village Elder', look('#d3d6e2', 'long', '#6a449c', 'robe'), ['Welcome to Linden, child. The roads were safe once.', 'Since the Primordial Guardians fell silent, even the slimes grow bold.']),
     bren: npc('Bren', 'Guildmaster', look('#73432b', 'short', '#2f55a8', 'coat', 'cape', '#c0353b'), ['The Adventurer Guild pays for results, not stories.'], { guild: true }),
-    tilda: npc('Tilda', 'Weapons', look('#cf6430', 'ponytail', '#c0353b', 'vest'), ['A weapon decides what you are. Change it, and you change.'], { shop: ['sword', 'bow', 'staff', 'daggers', 'mace', 'spear', 'bulwark', 'fang_sword'] }),
+    tilda: npc('Tilda', 'Weapons', look('#cf6430', 'ponytail', '#c0353b', 'vest'), ['Your class is how you began. Any weapon can still be yours.'], { shop: ['sword', 'bow', 'staff', 'daggers', 'mace', 'spear', 'bulwark', 'gauntlets', 'fang_sword'] }),
     pell: npc('Pell', 'Potions', look('#6e4aa8', 'short', '#6a449c', 'robe'), ['Freshly brewed. Mostly.'], { shop: ['potion', 'ether'] }),
     hana: npc('Hana', 'Innkeeper', look('#e8c15a', 'long', '#3f8a5a', 'tunic'), ['A warm bed, and I will remember your face if the worst happens.'], { inn: true }),
     dorn: npc('Dorn', 'Blacksmith', look('#2a2533', 'shaved', '#2c2a38', 'vest', 'headband', '#c0353b', '#a86d46'), ['Bring me parts from the wilds and I will make something of them.'], { smith: ['fang_sword', 'ash_boots', 'ore_blade'] }),

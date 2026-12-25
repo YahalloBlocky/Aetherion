@@ -150,7 +150,9 @@ Aether.multiplayer = {
     let look = {};
     try { look = JSON.parse(data.a); } catch { /* use the default look */ }
     const old = this.others.get(id);
-    const other = new Aether.Player(0, 0, Aether.characters.cleanLook(look));
+    const clean = Aether.characters.cleanLook(look);
+    const other = new Aether.Player(0, 0, clean);
+    other.setLook(clean);
     other.id = id;
     other.name = String(data.n).slice(0, 16);
     other.snapshots = old ? old.snapshots : [];
@@ -211,7 +213,8 @@ Aether.multiplayer = {
       o.facing = Math.abs(cos) > Math.abs(sin) ? (cos > 0 ? 'right' : 'left') : (sin > 0 ? 'down' : 'up');
       if (o.ready && a.jumps > o.seenJumps) o.jumpTime = 0.0001;
       if (o.ready && a.dodges > o.seenDodges) o.dodgeLeft = C.DODGE_TIME;
-      if (o.ready && a.casts > o.seenCasts) Aether.combat.spawn(a.kind, o.x, o.y, a.castAim, a.tx, a.ty, false);
+      if (o.ready && a.casts > o.seenCasts && /^[a-z]+\*?$/.test(a.kind)) { o.act(a.kind, a.castAim); Aether.combat.spawn(a.kind, o.x, o.y, a.castAim, a.tx, a.ty, false, o); }
+      o.animate(dt);
       o.seenCasts = a.casts; o.seenJumps = a.jumps; o.seenDodges = a.dodges; o.ready = true;
       if (o.jumpTime) {
         o.jumpTime += dt;

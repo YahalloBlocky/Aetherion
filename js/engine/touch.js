@@ -59,7 +59,7 @@ Aether.touch = {
   rest(side) {
     const w = window.innerWidth, h = window.innerHeight;
     if (side === 'move') return { x: 90, y: h - 90 };
-    return w > h ? { x: w - 248, y: h - 76 } : { x: w - 76, y: h - 300 };
+    return w > h ? { x: w - 292, y: h - 70 } : { x: w - 76, y: h - 290 };
   },
 
   update(side, e) {

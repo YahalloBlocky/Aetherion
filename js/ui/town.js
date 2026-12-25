@@ -1,12 +1,5 @@
 // The extra screens: talking to people, quests, world map, bestiary and social.
 Object.assign(Aether.panel, {
-  talk(npc) {
-    this.who = npc;
-    this.line = npc.lore ? npc.lines.join('</p><p>') : npc.lines[Math.floor(Math.random() * npc.lines.length)];
-    Aether.journal.event('talk', npc.id);
-    Aether.menu.show('npc');
-  },
-
   questCard(id, action) {
     const q = Aether.quests[id], r = q.reward, J = Aether.journal;
     const reward = [r.exp && r.exp + ' EXP', r.gold && r.gold + ' gold', ...Object.entries(r.items || {}).map(([k, n]) => Aether.items[k].name + (n > 1 ? ' x' + n : ''))].filter(Boolean).join(', ');
@@ -16,16 +9,12 @@ Object.assign(Aether.panel, {
   },
 
   npc() {
-    const n = this.who, P = Aether.progress, J = Aether.journal;
-    let html = `<p><b>${n.name}</b> · ${n.title}</p><p>${this.line}</p>`;
-    html += J.turnIns(n.id).map(id => this.questCard(id, 'finish')).join('');
-    html += J.offers(n.id).map(id => this.questCard(id, 'accept')).join('');
-    html += Object.keys(Aether.quests).filter(id => Aether.quests[id].giver === n.id && J.state(id) === 'active' && !J.ready(id)).map(id => this.questCard(id)).join('');
-    if (n.inn) html += `<div class="chips">${this.button('rest', '', 'Rest and set respawn here')}</div>`;
+    const n = this.who, P = Aether.progress;
+    let html = `<div class="chips">${this.button('chat', '', '&lsaquo; Back to ' + n.name)}<p class="gold">● ${P.data.gold} gold</p></div>`;
     const row = (id, label, act, ok, extra = '') => { const i = Aether.items[id];
-      return `<div class="row-line"><b style="color:${Aether.RARITY[i.rarity]}">${i.name}<small>${this.statLine(i.stats) || i.desc}${i.level ? ' · Lv ' + i.level : ''}${extra}</small></b>${this.button(act, id, label, ok ? '' : 'disabled')}</div>`; };
-    if (n.shop) html += `<p>Gold: <b>${P.data.gold}</b></p><div class="grid2">${n.shop.map(id => row(id, P.buyPrice(id) + 'g', 'buy', P.data.gold >= P.buyPrice(id), ' · have ' + (P.data.bag[id] || 0))).join('')}</div><p>Sell things from your Inventory.</p>`;
-    if (n.smith) html += `<p>Gold: <b>${P.data.gold}</b></p><div class="grid2">${n.smith.map(id => { const r = Aether.recipes[id];
+      return `<div class="row-line"><img class="icon" src="${Aether.icons.item(id)}" alt="" style="border-color:${Aether.RARITY[i.rarity]}"><b style="color:${Aether.RARITY[i.rarity]}">${i.name}<small>${this.statLine(i.stats) || i.desc}${i.level ? ' · Lv ' + i.level : ''}${extra}</small></b>${this.button(act, id, label, ok ? '' : 'disabled')}</div>`; };
+    if (n.shop) html += `<div class="grid2">${n.shop.map(id => row(id, P.buyPrice(id) + 'g', 'buy', P.data.gold >= P.buyPrice(id), ' · have ' + (P.data.bag[id] || 0))).join('')}</div><p>Sell things from your Inventory.</p>`;
+    if (n.smith) html += `<div class="grid2">${n.smith.map(id => { const r = Aether.recipes[id];
       return row(id, 'Forge', 'craft', P.canCraft(id), ' · needs ' + Object.entries(r.need).map(([k, c]) => `${Aether.items[k].name} ${P.data.bag[k] || 0}/${c}`).join(', ') + ', ' + r.gold + 'g'); }).join('')}</div>`;
     return html;
   },

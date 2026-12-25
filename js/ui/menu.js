@@ -1,4 +1,4 @@
-// The pause menu.
+// The game menu. The world keeps running while it is open.
 Aether.menu = {
   open: false,
   debug: false,
@@ -8,7 +8,6 @@ Aether.menu = {
     const open = document.getElementById('menu-btn');
     Aether.pointers.bind(open, { down() {}, move() {}, up: (e, ok) => ok && this.toggle(true) }); // "click" ignores a second finger
     open.addEventListener('keydown', e => { if (e.key === 'Enter') this.toggle(true); });
-    document.getElementById('fingers-toggle').onchange = e => { this.fingers = e.target.checked; };
     document.getElementById('resume-btn').onclick = () => this.toggle(false);
     document.getElementById('reset-btn').onclick = () => { onReset(); this.toggle(false); };
     document.getElementById('logout-btn').onclick = () => Aether.screens.logout();
@@ -29,10 +28,9 @@ Aether.menu = {
       saveButton.disabled = false;
     };
     window.addEventListener('keydown', e => {
-      const tab = { KeyI: 'inventory', KeyM: 'map', KeyJ: 'quests', KeyB: 'bestiary', KeyO: 'social' }[e.code];
+      const tab = ['status', 'inventory', 'equipment', 'skills', 'quests', 'map', 'bestiary', 'social', 'settings'].find(t => Aether.keys.is(t, e.code));
       if (tab && !e.repeat && document.body.classList.contains('playing') && e.target.tagName !== 'INPUT') this.show(tab);
     });
-    document.getElementById('debug-toggle').onchange = e => { this.debug = e.target.checked; };
   },
 
   // "Reset character" asks you to type RESET first, so it can't happen by accident.
@@ -58,15 +56,20 @@ Aether.menu = {
     $('wipe-word').value = ''; $('wipe-yes').disabled = true; $('wipe-no').disabled = false; $('wipe-msg').textContent = '';
   },
 
-  // Open one screen directly (the game pauses behind it).
+  // Open one screen directly. The world keeps running behind it.
   show(tab) { this.toggle(true); this.el.hidden = true; Aether.panel.open(tab); },
+  // Stop the controls for a conversation, without showing the menu.
+  talking() { this.toggle(true); this.el.hidden = true; },
 
   toggle(force) {
     this.open = force === undefined ? !this.open : force;
     this.el.hidden = !this.open;
     Aether.panel.close();
+    Aether.dialogue.close();
     document.getElementById('save-msg').textContent = '';
     this.cancelWipe();
+    Aether.keys.waiting = null;
+    document.getElementById('key-help').textContent = Aether.keys.help();
     Aether.input.clear();
     Aether.controls.clear();
     document.body.classList.toggle('playing', !this.open);

@@ -5,7 +5,16 @@ Aether.chat = {
   init() {
     const $ = id => document.getElementById(id);
     this.form = $('chat-form'); this.input = $('chat-input'); this.log = $('chat-log');
-    this.channel = $('chat-channel'); this.noteEl = $('chat-note'); this.button = $('chat-btn');
+    this.channel = { box: $('chat-channel'), now: 'nearby',
+      get value() { return this.now; },
+      set value(v) { this.now = v; for (const b of this.box.children) b.classList.toggle('on', b.dataset.channel === v); } };
+    this.channel.value = 'nearby';
+    for (const b of this.channel.box.children) b.onclick = () => {
+      this.channel.value = b.dataset.channel;
+      const whisper = b.dataset.channel === 'whisper';
+      this.input.placeholder = !whisper ? 'Say something' : this.target ? 'Whisper to ' + Aether.social.nameOf(this.target) : 'Pick a player in Social first';
+      this.input.focus();
+    }; this.noteEl = $('chat-note'); this.button = $('chat-btn');
     this.button.onclick = () => this.open();
     $('chat-close').onclick = () => this.close();
     this.form.onsubmit = async e => {
@@ -15,7 +24,7 @@ Aether.chat = {
       if (!this.noteEl.textContent) this.input.value = '';
     };
     window.addEventListener('keydown', e => {
-      if (e.code === 'Enter' && !e.repeat && this.form.hidden && document.body.classList.contains('playing') && e.target.tagName !== 'BUTTON') { e.preventDefault(); this.open(); }
+      if (Aether.keys.is('chat', e.code) && !e.repeat && this.form.hidden && document.body.classList.contains('playing') && e.target.tagName !== 'BUTTON') { e.preventDefault(); this.open(); }
       if (e.code === 'Escape' && !this.form.hidden) { e.stopImmediatePropagation(); this.close(); }
     }, true);
   },

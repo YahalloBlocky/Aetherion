@@ -19,7 +19,8 @@ Aether.accounts = {
       'auth/network-request-failed': 'No connection. Check your internet.',
       'auth/operation-not-allowed': 'Email sign-in is turned off in the Firebase console.',
       'permission-denied': 'The database refused this. Check that firestore.rules are published.',
-      'unavailable': 'Cannot reach the database. Check your internet.'
+      'unavailable': 'Cannot reach the database. Check your internet.',
+      'resource-exhausted': 'Firebase\'s free daily limit is used up. It resets tomorrow.'
     };
     return messages[error.code] || error.message || 'Something went wrong.';
   }

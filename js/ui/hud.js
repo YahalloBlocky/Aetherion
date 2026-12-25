@@ -23,8 +23,8 @@ Aether.hud = {
     document.getElementById('hud-level').textContent = 'Lv. ' + character.level;
     const g = document.getElementById('portrait').getContext('2d');
     g.imageSmoothingEnabled = false;
-    g.clearRect(0, 0, 48, 42);
-    g.drawImage(Aether.sprites.frame(character.appearance, 'down', 0), 0, 0);
+    g.imageSmoothingEnabled = true;
+    g.drawImage(Aether.sprites.portrait(character.appearance), 0, 0);
   },
 
   draw(player, others) {

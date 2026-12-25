@@ -1,5 +1,5 @@
 // All items. To add one, add a line. stats: hp mp atk def matk mdef agi tec.
-// price = what a merchant pays you. Weapons decide your class.
+// price = what a merchant pays you. Any class can use any weapon.
 (function () {
   const items = Aether.items = {};
   const add = (id, name, type, rarity, price, desc, extra = {}) =>
@@ -12,6 +12,7 @@
   add('mace', 'Pilgrim Mace', 'weapon', 'common', 5, 'A holy focus.', { weapon: 'mace', stats: { atk: 2, matk: 3, mdef: 2 } });
   add('spear', 'Hunting Spear', 'weapon', 'common', 5, 'Long narrow thrusts.', { weapon: 'spear', stats: { atk: 4 } });
   add('bulwark', 'Sword and Shield', 'weapon', 'common', 5, 'Short reach, strong guard.', { weapon: 'bulwark', stats: { atk: 1, def: 6, mdef: 3 } });
+  add('gauntlets', 'Iron Gauntlets', 'weapon', 'common', 5, 'Fast, close punches.', { weapon: 'gauntlets', stats: { atk: 3, agi: 2 } });
   add('fang_sword', 'Fangbite Sword', 'weapon', 'rare', 90, 'Goblin fangs set in steel.', { weapon: 'sword', level: 5, stats: { atk: 9, tec: 2 } });
   add('thorn_spear', 'Thornspire', 'weapon', 'epic', 300, 'A crest sharpened into a lance.', { weapon: 'spear', level: 10, stats: { atk: 16, def: 3 } });
 
@@ -37,5 +38,5 @@
   add('thorn_crest', 'Thorn Crest', 'quest', 'mythical', 0, 'Something is carved into it. Someone should see this.');
 
   Aether.RARITY = { common: '#d5dbe8', uncommon: '#7ee08a', rare: '#62b7ff', epic: '#c58bff', legendary: '#ffb03a', mythical: '#ff6b8a' };
-  Aether.CLASS_BY_WEAPON = { fists: 'Novice', sword: 'Warrior', bow: 'Archer', staff: 'Mage', daggers: 'Assassin', mace: 'Cleric', spear: 'Lancer', bulwark: 'Guardian' };
+  Aether.WEAPON_NAMES = { fists: 'Unarmed', sword: 'Sword', bow: 'Bow', staff: 'Staff', daggers: 'Dagger', mace: 'Mace', spear: 'Spear', bulwark: 'Shield', gauntlets: 'Gauntlet' };
 })();

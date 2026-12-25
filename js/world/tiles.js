@@ -156,6 +156,27 @@ Aether.tiles = {
       for (let i = 0; i < 10; i++) rect(g, '#7c4e2b', 3 + i, 5 + i, 1.5, 1);
     }) };
   },
+  p_chest() {
+    return { dx: 0, dy: -3, image: this.make(16, 19, (g, rect, oval) => {
+      oval(g, '#0003', 8, 17, 8, 2); rect(g, '#2a170c', 1, 5, 14, 12); oval(g, '#2a170c', 8, 6, 7, 4);
+      oval(g, '#b0672f', 8, 6.5, 6, 3); rect(g, '#8e4f24', 2, 8, 12, 8); rect(g, '#b0672f', 2, 8, 12, 2);
+      for (const x of [3.5, 11]) rect(g, '#f2cf6a', x, 4, 1.5, 12); rect(g, '#f2cf6a', 2, 9.5, 12, 1);
+      rect(g, '#2a170c', 6.5, 9, 3, 4); rect(g, '#fff0a8', 7, 9.5, 2, 3); rect(g, '#2a170c', 7.75, 10.5, 0.5, 1.5);
+    }) };
+  },
+  p_chestopen() {
+    return { dx: 0, dy: -3, image: this.make(16, 19, (g, rect, oval) => {
+      oval(g, '#0003', 8, 17, 8, 2); rect(g, '#2a170c', 1, 2, 14, 6); rect(g, '#8e4f24', 2, 3, 12, 4);
+      rect(g, '#2a170c', 1, 9, 14, 8); rect(g, '#140b06', 2, 9, 12, 3); rect(g, '#8e4f24', 2, 12, 12, 4);
+      for (const x of [3.5, 11]) { rect(g, '#f2cf6a', x, 3, 1.5, 4); rect(g, '#f2cf6a', x, 12, 1.5, 4); }
+    }) };
+  },
+  p_ore() {
+    return { dx: -1, dy: -3, image: this.make(18, 19, (g, rect, oval) => {
+      oval(g, '#0003', 9, 16, 9, 2.5); oval(g, '#2e3038', 9, 10, 8.5, 7.5); oval(g, '#5d6270', 8.5, 9.5, 7.5, 6.5); oval(g, '#80879a', 7, 7.5, 4.5, 3.5);
+      for (const [x, y] of [[5, 8], [10, 6], [11, 11], [7, 12]]) { rect(g, '#7a3a18', x, y, 3, 3); rect(g, '#e8873a', x, y, 2, 2); rect(g, '#ffd9a0', x, y, 1, 1); }
+    }) };
+  },
   p_barrel() {
     return { dx: 0, dy: -4, image: this.make(16, 20, (g, rect, oval) => {
       oval(g, '#0003', 8, 18, 7, 2); oval(g, '#3f2414', 8, 11, 7, 8.5); oval(g, '#9a6537', 8, 11, 6, 7.5); oval(g, '#bd8650', 6, 10, 2.5, 6);

@@ -17,8 +17,21 @@ Aether.combat = {
 
   hurtPlayer(p, raw, magic) {
     if (!p.alive || p.safe > 0) return;
-    const stats = Aether.progress.current;
-    const amount = Math.max(1, Math.round(raw * 40 / (37 + (magic ? stats.mdef : stats.def))));
+    const stats = Aether.progress.current, b = this.buffs;
+    let amount = Math.max(1, Math.round(raw * 40 / (37 + (magic ? stats.mdef : stats.def))));
+    if (b.guard) amount = Math.max(1, Math.round(amount * (1 - b.guard.cut)));
+    if (this.blocking && p.stamina >= 12) { // blocking cuts damage but costs stamina
+      p.stamina -= 12; p.tired = 0.8;
+      amount = Math.max(1, Math.round(amount * (this.weapon === 'bulwark' ? 0.25 : this.weapon === 'bow' ? 0.8 : 0.5)));
+      this.float(p.x, p.y - 34, 'Blocked', '#a9c6ff');
+    }
+    if (b.shield) {
+      const soaked = Math.min(amount, b.shield.left);
+      amount -= soaked; if ((b.shield.left -= soaked) <= 0) delete b.shield;
+      if (!amount) { p.safe = 0.6; return this.float(p.x, p.y - 34, 'Shield', '#63e0ff'); }
+    }
+    this.shake = 0.25;
+    if (Aether.menu.open) Aether.journal.toast('You are under attack! Close the menu.');
     p.hp = Math.max(0, p.hp - amount);
     p.safe = 0.6; this.calm = 0;
     this.float(p.x, p.y - 24, '-' + amount, '#ff6b6b');
@@ -36,7 +49,8 @@ Aether.combat = {
   reset() {
     this.mp = this.MAX_MP;
     this.attackWait = 0;
-    this.cooldowns = { lance: 0, burst: 0, nova: 0 };
+    this.cooldowns = {};
+    this.buffs = {}; this.queue = []; this.parry = 0; this.parryWait = 0; this.blocking = false; this.shake = 0; this.freeze = 0;
     this.effects = []; this.shots = []; this.numbers = [];
     this.last = this.last || { n: 0, kind: '-', deg: 0, x: 0, y: 0 };
     this.calm = 0; this.deadFor = 0;
@@ -44,13 +58,19 @@ Aether.combat = {
   },
 
   attack(player) {
-    if (this.attackWait > 0) return;
+    if (this.attackWait > 0 || this.blocking) return;
     const dex = Aether.progress.current.dex;
-    this.attackWait = Aether.weapons[this.weapon].cooldown * (1 - Math.min(0.25, (dex - 5) * 0.005));
-    this.perform(player, this.weapon, player.aim, player.x, player.y);
+    this.attackWait = Aether.weapons[this.weapon].cooldown * (1 - Math.min(0.25, (dex - 5) * 0.005)) * (this.buffs.rush ? 0.75 : 1);
+    // Melee combo: the third swing in a row is a stronger, wider finisher.
+    const melee = Aether.weapons[this.weapon].shape === 'arc';
+    this.combo = melee && this.comboTime > 0 ? this.combo + 1 : 1;
+    this.comboTime = this.attackWait + 0.45;
+    const finisher = melee && this.combo >= 3;
+    if (finisher) { this.combo = 0; this.comboTime = 0; this.attackWait *= 1.5; }
+    this.perform(player, this.weapon + (finisher ? '*' : ''), player.aim, player.x, player.y);
   },
 
-  canUse(id) { return this.cooldowns[id] <= 0 && this.mp >= Aether.skills[id].mp; },
+  canUse(id) { return !(this.cooldowns[id] > 0) && this.mp >= Aether.skills[id].mp; },
 
   // distance is 0..1 of the skill's range (used by area skills).
   useSkill(player, id, angle, distance) {
@@ -59,47 +79,102 @@ Aether.combat = {
     this.mp -= s.mp; this.cooldowns[id] = s.cooldown;
     player.aim = angle;
     const reach = s.shape === 'circle' ? s.range * distance : 0;
-    this.perform(player, id, angle, player.x + Math.cos(angle) * reach, player.y + Math.sin(angle) * reach);
+    const cast = () => this.perform(player, id, angle, player.x + Math.cos(angle) * reach, player.y + Math.sin(angle) * reach);
+    const travel = s.dash ? Math.abs(s.dash) / Aether.config.DODGE_SPEED : 0;
+    if (s.dash) { // move like a dodge (walls still stop you), then strike where you end up
+      const way = Math.sign(s.dash);
+      player.dodgeX = Math.cos(angle) * way; player.dodgeY = Math.sin(angle) * way; player.dodgeLeft = travel;
+      if (s.during) cast(); else this.queue.push({ wait: travel, run: cast });
+    } else cast();
+    for (let i = 1; i < (s.hits || 1); i++) this.queue.push({ wait: travel + i * s.gap, run: cast });
     return true;
   },
 
-  perform(player, kind, angle, tx, ty) {
-    this.last = { n: this.last.n + 1, kind, deg: Math.round(angle * 180 / Math.PI), x: Math.round(tx), y: Math.round(ty) };
-    this.spawn(kind, player.x, player.y, angle, tx, ty, true);
+  // Press = a short parry window. Keep holding = block.
+  startParry(player) {
+    if (this.parryWait > 0 || !player.alive) return;
+    this.parry = this.weapon === 'bow' || this.weapon === 'staff' ? 0.14 : this.weapon === 'bulwark' ? 0.3 : 0.22;
+    this.parryWait = 0.9; // no spamming: a missed parry leaves you open
+    player.act('parry', player.aim);
   },
 
-  // mine = false for other players: you see their effects, but they don't damage your dummies.
-  spawn(kind, x, y, angle, tx, ty, mine) {
-    const s = Aether.weapons[kind] || Aether.skills[kind];
+  // Called when a parryable attack reaches you inside the window.
+  parried(p) {
+    this.parry = 0; this.parryWait = 0.2; this.freeze = 0.09; this.shake = 0.2;
+    p.safe = 0.5;
+    this.mp = Math.min(this.MAX_MP, this.mp + 15);
+    this.float(p.x, p.y - 34, 'PARRY! +15 MP', '#ffe9a8', true);
+    this.effects.push({ s: { shape: 'spark', color: '#ffe9a8' }, x: p.x + Math.cos(p.aim) * 12, y: p.y + Math.sin(p.aim) * 12, wait: 0, life: 0.25, max: 0.25 });
+    this.perform(p, 'riposte', p.aim, p.x, p.y); // stuns whatever swung at you
+  },
+
+  perform(player, kind, angle, tx, ty) {
+    if (kind !== 'riposte') player.act(kind, angle);
+    this.last = { n: this.last.n + 1, kind, deg: Math.round(angle * 180 / Math.PI), x: Math.round(tx), y: Math.round(ty) };
+    this.spawn(kind, player.x, player.y, angle, tx, ty, true, player);
+  },
+
+  // Heals and buffs reach the caster, and anyone else standing close enough.
+  support(s, x, y, tx, ty, mine) {
+    const me = Aether.debug.player, b = this.buffs;
+    const cx = s.shape === 'circle' ? tx : x, cy = s.shape === 'circle' ? ty : y;
+    const near = Math.hypot(me.x - cx, me.y - cy) <= (s.radius || 0) + 6;
+    const reaches = s.shape === 'circle' ? near : mine || (!!s.radius && near);
+    if (!reaches || !me.alive) return;
+    const rank = mine ? 1 + 0.12 * ((Aether.progress.data.skills[s.id] || 1) - 1) : 1;
+    if (s.heal) {
+      const amount = Math.round((s.heal + (mine ? Aether.progress.current.matk : 8)) * rank);
+      me.hp = Math.min(me.maxHp, me.hp + amount);
+      this.float(me.x, me.y - 30, '+' + amount + ' HP', '#8cffb0', true);
+    }
+    if (s.shield) b.shield = { left: Math.round(s.shield * rank), t: s.time };
+    if (s.guard) b.guard = { cut: s.guard, t: s.time };
+    if (s.boost) b.boost = { mult: s.boost, t: s.time };
+    if (s.rush) { b.rush = { t: s.time }; me.rush = s.rush; }
+    if (!s.heal) this.float(me.x, me.y - 38, s.name, s.color);
+  },
+
+  // mine = false for other players: you see their effects (and get their heals),
+  // but their hits are not counted here. caster = whoever used it.
+  spawn(kind, x, y, angle, tx, ty, mine, caster) {
+    const finisher = kind.endsWith('*'), name = kind.replace('*', '');
+    let s = Aether.weapons[name] || Aether.skills[name];
     if (!s) return;
+    if (finisher && s.shape === 'arc') s = { ...s, range: s.range * 1.2, arc: s.arc * 1.25, damage: s.damage * 1.4, finisher: true };
     const base = { s, x, y, angle, mine };
-    if (s.shape === 'shot' || s.shape === 'line')
-      this.shots.push({ ...base, travelled: 0, hit: new Set() });
-    else if (s.shape === 'circle')
-      this.effects.push({ ...base, x: tx, y: ty, wait: s.delay, life: 0.35, max: 0.35 });
-    else {
-      this.effects.push({ ...base, wait: 0, life: 0.22, max: 0.22 });
-      for (const d of this.targets()) {
-        const dx = d.x - x, dy = d.y - y, distance = Math.hypot(dx, dy);
-        const limit = (s.shape === 'arc' ? s.range : s.radius) + (d.r || 6);
-        const off = Math.abs(Math.atan2(Math.sin(Math.atan2(dy, dx) - angle), Math.cos(Math.atan2(dy, dx) - angle)));
-        if (distance <= limit && (s.shape === 'self' || off <= s.arc / 2 + Math.atan2(d.r || 6, distance))) this.damage(d, s, mine);
+    if (s.heal || s.shield || s.guard || s.boost || s.rush) this.support(s, x, y, tx, ty, mine);
+    if (s.shape === 'shot' || s.shape === 'line') return this.shots.push({ ...base, travelled: 0, hit: new Set() });
+    if (s.shape === 'circle') return this.effects.push({ ...base, x: tx, y: ty, wait: s.delay, life: 0.5, max: 0.5 });
+    if (s.shape === 'support') return this.effects.push({ ...base, wait: 0, life: 0.5, max: 0.5 });
+    const life = s.shape === 'self' ? 0.55 : s.finisher ? 0.3 : 0.2;
+    this.effects.push({ ...base, wait: 0, life, max: life });
+    const host = Aether.multiplayer.isHost();
+    for (const d of this.targets()) {
+      const dx = d.x - x, dy = d.y - y, distance = Math.hypot(dx, dy);
+      const limit = (s.shape === 'arc' ? s.range : s.radius) + (d.r || 6);
+      const off = Math.abs(Math.atan2(Math.sin(Math.atan2(dy, dx) - angle), Math.cos(Math.atan2(dy, dx) - angle)));
+      if (distance > limit || (s.shape !== 'self' && off > s.arc / 2 + Math.atan2(d.r || 6, distance))) continue;
+      // The host runs the monsters, so stuns and taunts are applied there.
+      if (host && d.t) {
+        if (s.stun && !d.t.boss) d.stun = s.stun;
+        if (s.taunt && caster) { d.taunter = caster; d.taunted = s.taunt; d.angry = true; }
       }
+      if (s.damage) this.damage(d, s, mine);
     }
   },
 
   damage(d, s, mine) {
     if (!mine || d.down > 0) return;
     const P = Aether.progress, stats = P.current, monster = !!d.t;
-    const skill = Object.keys(Aether.skills).find(id => Aether.skills[id] === s);
     const power = 1 + (s.magic ? stats.matk : stats.atk) * 0.025;
-    const rank = skill ? 1 + 0.12 * (P.data.skills[skill] - 1) : 1;
+    const rank = s.id ? 1 + 0.12 * ((P.data.skills[s.id] || 1) - 1) : 1;
     const mastery = 1 + (P.masteryLevel() - 1) * 0.01;
     const critical = Math.random() < Math.min(0.6, stats.tec / 100);
-    const cursed = P.data.mark ? 1.12 : 1;
-    const amount = Math.max(1, Math.round(s.damage * cursed * power * rank * mastery * (0.9 + Math.random() * 0.2) * (critical ? 1.8 + (stats.tec - 5) * 0.01 : 1)) - (d.defense || 0));
+    const cursed = P.data.mark ? 1.12 : 1, boost = this.buffs.boost ? this.buffs.boost.mult : 1;
+    const amount = Math.max(1, Math.round(s.damage * cursed * boost * power * rank * mastery * (0.9 + Math.random() * 0.2) * (critical ? 1.8 + (stats.tec - 5) * 0.01 : 1)) - (d.defense || 0));
     if (monster) P.addMastery(1);
     this.numbers.push({ x: d.x + Math.random() * 10 - 5, y: d.y - 26, text: critical ? amount + '!' : String(amount), critical, life: 0.8 });
+    if (critical || s.finisher) { this.freeze = Math.max(this.freeze, 0.05); this.shake = Math.max(this.shake, 0.12); }
     if (monster) return Aether.monsters.hurt(d, amount);
     d.hp -= amount; d.hurt = 0.15;
     if (d.hp <= 0) d.down = 3; // dummies stand up again
@@ -113,6 +188,16 @@ Aether.combat = {
     player.tired = Math.max(0, (player.tired || 0) - dt);
     if (!player.tired) player.stamina = Math.min(player.maxStamina, player.stamina + 22 * dt);
     this.attackWait = Math.max(0, this.attackWait - dt);
+    this.parry = Math.max(0, this.parry - dt);
+    this.parryWait = Math.max(0, this.parryWait - dt);
+    this.shake = Math.max(0, this.shake - dt);
+    this.blocking = !!Aether.controls.blockHeld && !this.parry && player.alive && player.stamina >= 12;
+    for (const [name, buff] of Object.entries(this.buffs)) if ((buff.t -= dt) <= 0) delete this.buffs[name];
+    if (!player.alive) { this.buffs = {}; this.queue = []; }
+    player.rush = this.buffs.rush ? 1.25 : 1;
+    for (const q of this.queue) if ((q.wait -= dt) <= 0) q.run();
+    this.queue = this.queue.filter(q => q.wait > 0);
+    this.comboTime = Math.max(0, (this.comboTime || 0) - dt);
     for (const id in this.cooldowns) this.cooldowns[id] = Math.max(0, this.cooldowns[id] - dt);
     this.mp = Math.min(this.MAX_MP, this.mp + 6 * dt);
     for (const d of this.dummies) {
@@ -127,6 +212,7 @@ Aether.combat = {
       for (const d of this.targets()) {
         if (d.down > 0 || p.hit.has(d) || Math.hypot(d.x - p.x, d.y - p.y) > size + (d.r || 6)) continue;
         p.hit.add(d);
+        if (s.stun && d.t && !d.t.boss && Aether.multiplayer.isHost()) d.stun = s.stun;
         if (!s.splash) this.damage(d, s, p.mine);
         if (s.shape !== 'line') stop = true; // the lance pierces, arrows and orbs don't
       }
@@ -162,15 +248,26 @@ Aether.combat = {
       g.beginPath(); g.arc(cx, cy, r, 0, Math.PI * 2);
       g.globalAlpha = alpha; g.fill(); g.globalAlpha = 0.9; g.stroke();
     };
-    if (s.shape === 'line') {
+    if (s.shape === 'line' || s.shape === 'shot') {
+      const width = s.width || Math.max(6, s.size * 3);
       g.translate(x, y); g.rotate(aim.angle);
-      g.globalAlpha = 0.28; g.fillRect(0, -s.width / 2, s.range, s.width);
-      g.globalAlpha = 0.9; g.strokeRect(0, -s.width / 2, s.range, s.width);
+      g.globalAlpha = 0.28; g.fillRect(0, -width / 2, s.range, width);
+      g.globalAlpha = 0.9; g.strokeRect(0, -width / 2, s.range, width);
       g.beginPath(); g.moveTo(s.range + 8, 0); g.lineTo(s.range, -8); g.lineTo(s.range, 8); g.fill();
     } else if (s.shape === 'circle') {
       circle(x, y, s.range, 0.07);
       circle(x + Math.cos(aim.angle) * s.range * aim.distance, y + Math.sin(aim.angle) * s.range * aim.distance, s.radius, 0.3);
-    } else circle(x, y, s.radius, 0.22);
+    } else {
+      if (s.dash) { // where you will end up
+        const ex = x + Math.cos(aim.angle) * s.dash, ey = y + Math.sin(aim.angle) * s.dash;
+        g.setLineDash([4, 3]); g.beginPath(); g.moveTo(x, y); g.lineTo(ex, ey); g.stroke(); g.setLineDash([]);
+        x = ex; y = ey;
+      }
+      if (s.shape === 'arc') {
+        g.beginPath(); g.moveTo(x, y); g.arc(x, y, s.range, aim.angle - s.arc / 2, aim.angle + s.arc / 2); g.closePath();
+        g.globalAlpha = 0.22; g.fill(); g.globalAlpha = 0.9; g.stroke();
+      } else circle(x, y, s.radius || 9, 0.22);
+    }
     g.restore();
   },
 
@@ -181,7 +278,16 @@ Aether.combat = {
       const s = e.s, fade = Math.min(1, e.life / e.max);
       g.strokeStyle = g.fillStyle = s.color; g.lineWidth = 1;
       const circle = (r, alpha, stroke) => { g.globalAlpha = alpha; g.beginPath(); g.arc(e.x, e.y, Math.max(0, r), 0, 6.29); stroke ? g.stroke() : g.fill(); };
-      if (e.wait > 0) {                      // magic circle while a spell charges
+      if (s.shape === 'spark') {             // parry clash
+        g.lineWidth = 2; g.globalAlpha = fade;
+        for (let i = 0; i < 8; i++) { const a = i * 0.785, r = 4 + (1 - fade) * 14; g.beginPath(); g.moveTo(e.x + Math.cos(a) * r, e.y - 12 + Math.sin(a) * r); g.lineTo(e.x + Math.cos(a) * (r + 7), e.y - 12 + Math.sin(a) * (r + 7)); g.stroke(); }
+      } else if (s.shape === 'support') {     // rising motes and a ring
+        const k = 1 - fade, R = s.radius || 16;
+        g.globalAlpha = fade; g.lineWidth = 1.5; g.beginPath(); g.ellipse(e.x, e.y, R * (0.4 + k * 0.6), R * (0.4 + k * 0.6) * 0.45, 0, 0, 6.29); g.stroke();
+        for (let i = 0; i < 9; i++) { const a = i * 0.7; g.fillRect(e.x + Math.cos(a) * 10, e.y - 4 - k * (18 + i * 3) + Math.sin(a) * 3, 2, 3); }
+      } else if (s.taunt) {                   // shout rings
+        g.lineWidth = 2; for (let i = 0; i < 3; i++) circle(s.radius * Math.max(0, Math.min(1, (1 - fade) * 1.6 - i * 0.18)), fade, true);
+      } else if (e.wait > 0) {                // magic circle while a spell charges
         circle(s.radius, 0.22); circle(s.radius, 1, true); circle(s.radius * 0.7, 0.8, true);
         g.globalAlpha = 0.8;
         for (let i = 0; i < 6; i++) {
@@ -190,24 +296,71 @@ Aether.combat = {
           g.lineTo(e.x + Math.cos(a + 2.094) * s.radius, e.y + Math.sin(a + 2.094) * s.radius); g.stroke();
         }
       } else if (s.shape === 'arc') {         // crescent slash
-        const cy = e.y - 12, sweep = s.arc * (1.15 - fade * 0.3), a0 = e.angle - sweep / 2, a1 = e.angle + sweep / 2;
-        const crescent = (outer, inner, color, alpha) => {
+        const cy = e.y - 12, k = 1 - fade, narrow = s.arc < 1;
+        const sweep = s.arc * (0.75 + k * 0.45), a0 = e.angle - sweep / 2, a1 = e.angle + sweep / 2;
+        const crescent = (outer, thick, color, alpha) => {
           g.globalAlpha = alpha; g.fillStyle = color; g.beginPath();
-          g.arc(e.x, cy, outer, a0, a1); g.arc(e.x - Math.cos(e.angle) * 4, cy - Math.sin(e.angle) * 4, inner, a1, a0, true); g.fill();
+          g.arc(e.x, cy, outer, a0, a1); g.arc(e.x - Math.cos(e.angle) * thick, cy - Math.sin(e.angle) * thick, outer - thick * 0.55, a1, a0, true); g.fill();
         };
-        crescent(s.range + 3, s.range * 0.55, s.color, fade * 0.45);
-        crescent(s.range + 1, s.range * 0.78, '#ffffff', fade);
-        if (s.arc < 1) { g.globalAlpha = fade; g.fillRect(e.x, cy, 0, 0); g.save(); g.translate(e.x, cy); g.rotate(e.angle); g.fillRect(6, -1.5, s.range - 4, 3); g.restore(); }
-      } else {                               // burst with flying sparks
-        const grow = 1.15 - fade * 0.45;
-        circle(s.radius * grow, fade * 0.4); circle(s.radius * grow * 0.55, fade * 0.7);
-        g.lineWidth = 2.5; circle(s.radius * grow, fade, true);
+        if (narrow) {                         // thrust
+          g.save(); g.translate(e.x, cy); g.rotate(e.angle); g.globalAlpha = fade;
+          for (const [w, color] of [[6, s.color], [2, '#fff']]) { g.fillStyle = color; g.beginPath(); g.moveTo(6, -w); g.lineTo(s.range + 6, 0); g.lineTo(6, w); g.fill(); }
+          g.restore();
+        } else {
+          crescent(s.range + 7, 17, s.color, fade * 0.3);
+          crescent(s.range + 3, 11, s.color, fade * 0.85);
+          crescent(s.range + 1, 6, '#ffffff', fade);
+          if (s.finisher) { crescent(s.range + 14, 6, s.color, fade * 0.6); crescent(s.range * 0.6, 4, '#fff', fade * 0.7); }
+        }
         g.fillStyle = '#fff'; g.globalAlpha = fade;
-        for (let i = 0; i < 14; i++) {
-          const a = i * 0.45, r = s.radius * grow * (0.6 + (i % 3) * 0.25), h = (i % 4) * 2 + 3;
+        for (let i = 0; i < (s.finisher ? 12 : 5); i++) {
+          const a = a0 + sweep * ((i * 0.37) % 1), r = s.range + 3 + k * (8 + (i % 3) * 6);
+          g.fillRect(e.x + Math.cos(a) * r, cy + Math.sin(a) * r, 1.5, 1.5);
+        }
+      } else if (s.shape === 'self') {        // ring of ice spikes
+        const rise = Math.min(1, (1 - fade) * 4), R = s.radius;
+        circle(R * (0.4 + rise * 0.6), fade * 0.3);
+        g.strokeStyle = '#e8fbff'; g.lineWidth = 1.5; circle(R * (0.4 + rise * 0.6), fade, true);
+        for (let ring = 0; ring < 2; ring++) for (let i = 0; i < 12 - ring * 4; i++) {
+          const a = i / (12 - ring * 4) * 6.29 + ring, d = R * (ring ? 0.5 : 0.92);
+          const x = e.x + Math.cos(a) * d, y = e.y + Math.sin(a) * d * 0.8, h = (14 + (i % 3) * 5) * rise;
+          g.globalAlpha = Math.min(1, fade * 1.6);
+          g.fillStyle = '#4fb4f0'; g.beginPath(); g.moveTo(x - 4, y); g.lineTo(x + Math.cos(a) * 3, y - h); g.lineTo(x + 4, y); g.fill();
+          g.fillStyle = '#e8fbff'; g.beginPath(); g.moveTo(x - 1.5, y); g.lineTo(x + Math.cos(a) * 3, y - h); g.lineTo(x + 1, y); g.fill();
+        }
+      } else {                               // explosion: pillar of light, shockwave and sparks
+        const grow = 1.15 - fade * 0.45;
+        circle(s.radius * grow, fade * 0.45); circle(s.radius * grow * 0.5, fade * 0.8);
+        g.lineWidth = 2.5; circle(s.radius * grow, fade, true);
+        if (s.delay) {
+          g.globalAlpha = fade * 0.7; g.fillStyle = s.color; g.fillRect(e.x - 8 * fade, e.y - 70, 16 * fade, 70);
+          g.globalAlpha = fade; g.fillStyle = '#fff'; g.fillRect(e.x - 3 * fade, e.y - 70, 6 * fade, 70);
+        }
+        g.fillStyle = '#fff'; g.globalAlpha = fade;
+        for (let i = 0; i < 16; i++) {
+          const a = i * 0.4, r = s.radius * grow * (0.6 + (i % 3) * 0.3), h = (i % 4) * 2 + 3;
           g.fillRect(e.x + Math.cos(a) * r, e.y + Math.sin(a) * r - h * (1 - fade) * 2, 1.5, h * fade);
         }
       }
+    }
+    g.restore();
+  },
+
+  // Effects that follow you: parry and block stance, shields and buffs.
+  drawAuras(g, x, y) {
+    const b = this.buffs, t = performance.now() / 1000;
+    g.save();
+    const ring = (color, rx, ry) => { g.strokeStyle = g.fillStyle = color; g.lineWidth = 1; g.beginPath(); g.ellipse(x, y - 13, rx, ry, 0, 0, 6.29); g.globalAlpha = 0.18; g.fill(); g.globalAlpha = 0.85; g.stroke(); };
+    if (b.shield) ring('#63e0ff', 15, 18);
+    if (b.guard) ring('#ffd76a', 14 + Math.sin(t * 6), 17);
+    for (const [on, color] of [[b.boost, '#ffe14d'], [b.rush, '#ff6b5a']]) if (on) {
+      g.fillStyle = color;
+      for (let i = 0; i < 5; i++) { const k = (t * 1.3 + i * 0.2) % 1; g.globalAlpha = 1 - k; g.fillRect(x - 10 + i * 5, y - 2 - k * 28, 1.5, 3); }
+    }
+    if (this.blocking || this.parry > 0) {
+      const a = Aether.debug.player.aim;
+      g.globalAlpha = this.parry > 0 ? 1 : 0.8; g.strokeStyle = this.parry > 0 ? '#ffe9a8' : '#a9c6ff'; g.lineWidth = 3;
+      g.beginPath(); g.arc(x, y - 12, 15, a - 0.9, a + 0.9); g.stroke();
     }
     g.restore();
   },
@@ -224,7 +377,9 @@ Aether.combat = {
         poly(p.s.color, [[-20, 0], [-2, -5], [6, 0], [-2, 5]], 0.5);
         g.globalAlpha = 0.45; g.fillStyle = p.s.color; g.beginPath(); g.arc(0, 0, 7, 0, 6.29); g.fill();
         g.globalAlpha = 1; g.fillStyle = '#f1e2ff'; g.beginPath(); g.arc(0, 0, 3.5, 0, 6.29); g.fill();
-      } else {                               // arrow
+      } else {                               // arrow with a golden streak
+        poly('#ffd34d', [[-46, 0], [-8, -3], [6, 0], [-8, 3]], 0.45); poly('#fff6c8', [[-26, 0], [-4, -1.2], [-4, 1.2]], 0.9);
+        for (let i = 0; i < 4; i++) poly('#ffe98a', [[6 + 5 - i * 3, 0], [6 - i * 3, -6 + i * 4], [6 - i * 3 - 1, -6 + i * 4]], 0.7);
         poly('#8a5a34', [[-10, -0.7], [5, -0.7], [5, 0.7], [-10, 0.7]]); poly('#e6ecfa', [[4, -2.5], [10, 0], [4, 2.5]]);
         poly(p.s.color, [[-12, -3], [-7, 0], [-12, 3], [-9, 0]]); poly(p.s.color, [[-26, 0], [-12, -1], [-12, 1]], 0.6);
       }

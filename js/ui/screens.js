@@ -7,6 +7,12 @@ Aether.screens = {
     this.onEnter = onEnter;
     this.$('auth-form').onsubmit = e => { e.preventDefault(); this.submitAuth('login'); };
     this.$('register-btn').onclick = () => this.submitAuth('register');
+    this.$('pass-toggle').onclick = () => {
+      const field = this.$('password'), show = field.type === 'password';
+      field.type = show ? 'text' : 'password';
+      this.$('pass-toggle').textContent = show ? 'Hide' : 'Show';
+      this.$('pass-toggle').setAttribute('aria-pressed', show);
+    };
     this.$('forgot-btn').onclick = () => this.forgot();
     this.$('guest-btn').onclick = () => this.playGuest();
     this.$('create-form').onsubmit = e => { e.preventDefault(); this.submitCharacter(); };
@@ -23,7 +29,7 @@ Aether.screens = {
   },
 
   show(name) {
-    for (const s of ['loading', 'auth', 'create']) this.$('screen-' + s).hidden = s !== name;
+    for (const s of ['loading', 'auth', 'class', 'create']) this.$('screen-' + s).hidden = s !== name;
     document.body.classList.toggle('in-game', name === null);
   },
 
@@ -86,8 +92,15 @@ Aether.screens = {
     if (saved && saved.name) this.enter(saved); else this.openCreator();
   },
 
+  // New character: pick a class, then design how you look.
   openCreator() {
-    this.look = { ...Aether.defaultAppearance };
+    this.busy(false);
+    Aether.classPicker.open(id => this.design(id));
+  },
+
+  design(id) {
+    this.cls = id;
+    this.look = { ...Aether.defaultAppearance, ...Aether.classes[id].look };
     this.previewDir = 'down';
     this.busy(false);
     this.message('create-msg', '');
@@ -131,8 +144,8 @@ Aether.screens = {
 
   drawPreview() {
     const g = this.$('preview').getContext('2d');
-    g.clearRect(0, 0, 48, 60);
-    g.drawImage(Aether.sprites.frame(this.look, this.previewDir, 0), 0, 0);
+    g.clearRect(0, 0, 160, 208);
+    g.drawImage(Aether.sprites.frame(this.look, this.previewDir), 0, 0);
   },
 
   randomise() {
@@ -145,22 +158,26 @@ Aether.screens = {
     const name = this.$('char-name').value.trim();
     const problem = Aether.characters.checkName(name);
     if (problem) { this.message('create-msg', problem); return; }
-    let character = { name, appearance: { ...this.look }, level: 1 };
+    let character = { name, appearance: { ...this.look }, level: 1, cls: this.cls };
     if (this.userId) {
       this.busy(true); this.message('create-msg', 'Saving...');
       try { character = await Aether.characters.create(this.userId, name, character.appearance); }
       catch (error) { this.message('create-msg', 'Not saved. ' + Aether.accounts.explain(error)); this.busy(false); return; }
       this.busy(false);
     } else if (!Aether.characters.saveGuest(character)) {
-      alert('This browser is blocking storage, so your guest character will be lost when you close it.');
+      Aether.journal.toast('This browser is blocking storage.\nYour guest character will be lost when you close it.');
     }
-    this.enter(character);
+    this.enter({ ...character, cls: this.cls });
   },
 
   enter(character) {
+    // Characters made before classes existed choose one now. Items and level are kept.
+    if (!((character.save && character.save.cls) || character.cls))
+      return Aether.classPicker.open(cls => this.enter({ ...character, cls }));
     if (document.activeElement) document.activeElement.blur();
     this.show(null);
-    this.onEnter({ ...character, appearance: Aether.characters.cleanLook(character.appearance) });
+    // savedAppearance is written back untouched: the database refuses a save that changes it.
+    this.onEnter({ ...character, savedAppearance: character.appearance, appearance: Aether.characters.cleanLook(character.appearance) });
   },
 
   // Deletes the character and starts over. Returns a message if it did not work.

@@ -31,8 +31,8 @@ button{font:inherit;color:inherit;background:#24365c;border:2px solid #9fb4d8;bo
 .act:active{filter:brightness(1.4)}
 #attack-btn{--r:14px;--b:14px;--s:84px}
 #skill-0{--r:110px;--b:14px;--s:56px;color:#8fe3ff}
-#skill-1{--r:94px;--b:82px;--s:56px;color:#ff9a3c}
-#skill-2{--r:26px;--b:110px;--s:56px;color:#b47cff}
+#skill-1{--r:94px;--b:82px;--s:56px;color:#c974ff}
+#skill-2{--r:26px;--b:110px;--s:56px;color:#5fc8ff}
 .skill.empty{opacity:.45}
 #dodge-btn{--r:14px;--b:176px;--s:54px}
 #jump-btn{--r:80px;--b:154px;--s:54px}
@@ -72,10 +72,8 @@ body:not(.in-game) :is(#title-tag,#map-box,#menu-btn,#hint,.act,.stick,#labels){
   .panel.wide .option button{height:30px;padding:0}
 }
 select{font:inherit;background:#0f1626;color:#f4ecd0;border:2px solid #9fb4d8;border-radius:6px;padding:4px}
-@media (max-height:420px){#menu .panel{gap:5px;padding:8px}#menu button{padding-block:4px}#menu p:not(#save-msg){display:none}}
 #death{position:fixed;inset:0;z-index:1;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:8px;background:#2a0610c0;pointer-events:none}
 #death b{font-size:30px}
-@media (max-height:420px){#menu .panel{max-width:440px;display:grid;grid-template-columns:1fr 1fr}#menu h1,#bag{grid-column:1/-1}}
 .chips{display:flex;flex-wrap:wrap;gap:5px}
 .chips button{padding:6px 9px;font-size:11px}
 button.on{background:#4a6ab0}
@@ -104,8 +102,7 @@ button.on{background:#4a6ab0}
 #chat-log .party{color:#8fe3ff}#chat-log .whisper{color:#f0a6ff}#chat-log .world{color:#ffd98a}#chat-log .system{color:#9df59d}
 #chat-btn{padding:3px 10px;font-size:11px}
 #chat-form{display:grid;grid-template-columns:1fr auto auto;gap:4px;width:100%;background:#141d35ee;border:2px solid #9fb4d8;border-radius:8px;padding:5px}
-#chat-form select{grid-column:1/3}#chat-form #chat-close{grid-column:3;grid-row:1}
-#chat-form input{grid-column:1/3;min-width:0}#chat-form p{grid-column:1/-1;color:#ffb4b4}
+#chat-form input{min-width:0}#chat-form p{grid-column:1/-1;color:#ffb4b4}
 #chat-form button{padding:3px 8px}
 .row-line b small{display:block;font-weight:normal;font-size:10px;opacity:.75}
 .row-line.wrap{flex-wrap:wrap}.row-line.wrap button{padding:3px 7px;font-size:11px}
@@ -124,3 +121,160 @@ body:not(.in-game) :is(#tracker,#chat,#talk-btn,#toast){display:none}
 /* reset character */
 button.danger{background:#5c1f2b;border-color:#ff7b88}
 #wipe-box{display:flex;flex-direction:column;gap:6px;border:2px solid #ff7b88;border-radius:8px;padding:8px;font-size:11px;line-height:1.5;grid-column:1/-1}
+/* look based on the design reference: deep navy panels with light blue frames */
+:root{--frame:#8fb4e8;--navy:#141d35}
+#title-tag,#map-box,.panel,.detail,#tracker,#chat-form{background:linear-gradient(180deg,#1f2d55f0,#111a32f0);border:2px solid var(--frame);box-shadow:inset 0 0 0 1px #0a1022,0 3px 10px #0008}
+#title-tag{grid-template-columns:54px 132px;border-radius:12px}
+#portrait{width:54px;height:54px;image-rendering:auto;border:2px solid #e2c56a;border-radius:10px}
+#tracker::before{content:'QUEST';display:block;color:#ffd76a;font-weight:bold;letter-spacing:.08em;font-size:9px}
+#tracker{border-width:1px}
+button{background:linear-gradient(180deg,#31487c,#1d2b4f);border-color:var(--frame)}
+button.on{background:linear-gradient(180deg,#3f86f0,#2458b8)}
+.screen{background-size:cover;background-position:65% center}
+.screen .panel{background:#111a32e6}
+.logo{text-align:center;font-family:'Palatino Linotype',Palatino,Georgia,serif;line-height:1.2}
+.logo b{display:block;font-size:34px;letter-spacing:.06em;background:linear-gradient(180deg,#fff 35%,#8fc4ff);-webkit-background-clip:text;background-clip:text;color:transparent;filter:drop-shadow(0 2px 0 #0a1a44) drop-shadow(0 0 10px #6fb8ff88)}
+.logo small{font-size:10px;letter-spacing:.22em;color:#cfe4ff}
+.side-menu img,#save-btn img{width:18px;height:18px;vertical-align:middle;margin-right:5px;pointer-events:none}
+.talker{display:flex;gap:10px;align-items:flex-start;line-height:1.5}
+.talker img{width:72px;height:72px;border:2px solid #e2c56a;border-radius:10px;flex:none}
+.icon{width:30px;height:30px;flex:none;background:#0d1428;border:2px solid #3a4a75;border-radius:6px}
+.bag{display:grid;gap:10px;align-items:start}
+@media (min-width:560px){.bag{grid-template-columns:1fr 220px}}
+.slots{display:grid;grid-template-columns:repeat(auto-fill,48px);gap:5px}
+.slot{position:relative;width:48px;height:48px;padding:2px;background:#0d1428;border:2px solid #2c3a62;border-radius:7px}
+.slot img{width:100%;height:100%;pointer-events:none}
+.slot small{position:absolute;right:2px;bottom:0;font-size:10px;text-shadow:0 0 3px #000,0 0 3px #000;pointer-events:none}
+.slot.on{box-shadow:0 0 0 2px #fff;background:#24365c}
+.slot.empty{display:block;opacity:.5}
+.gold{color:#ffd76a;margin-top:6px}
+.detail .big{width:64px;height:64px;border:2px solid;border-radius:8px;background:#0d1428;align-self:center}
+@media (orientation:portrait){.bag{grid-template-columns:1fr}.bag>.detail{order:-1}}
+
+/* world keeps running behind menus, so warnings must show above them */
+#toast{z-index:5}
+#map-box,#tracker{pointer-events:auto;cursor:pointer}
+#map-box>*{pointer-events:none}
+#panel-tabs{padding-right:60px}
+#panel-close{position:absolute;right:max(8px,env(safe-area-inset-right));top:max(8px,env(safe-area-inset-top));width:40px;height:36px;padding:0;font-size:16px;border-color:#ff9aa5;background:#5c1f2b;z-index:1}
+.pass{display:flex;gap:6px}.pass input{min-width:0}.pass button{flex:none;width:64px}
+/* buttons can be resized and moved in Settings */
+.act{width:calc(var(--s) * var(--k,1));height:calc(var(--s) * var(--k,1));opacity:var(--fade,1)}
+#parry-btn{--r:172px;--b:40px;--s:54px;border-color:#ffd76a;color:#ffe9a8}
+.skill span{font-size:8px;line-height:1;max-width:96%;text-align:center}
+.skill svg{width:42%;height:42%}
+#hide-hud{display:none}
+body.no-map :is(#map-box,#tracker){display:none}
+body:not(.in-game) #parry-btn{display:none}
+#layout{position:fixed;inset:0;z-index:6;touch-action:none;background:#0008}
+#layout-bar{position:fixed;left:50%;top:calc(8px + env(safe-area-inset-top));transform:translateX(-50%);z-index:8;display:flex;gap:8px;align-items:center;background:#141d35;border:2px solid var(--frame);border-radius:10px;padding:8px;font:12px system-ui,sans-serif;width:max-content;max-width:94vw;flex-wrap:wrap;justify-content:center}
+body.editing .act{z-index:5;outline:2px dashed #ffd76a;opacity:1}
+body.editing :is(#chat,#hint,#tracker,#talk-btn){display:none}
+/* class picker */
+.screen .panel.classes{max-width:640px;gap:8px}
+#class-list{display:grid;grid-template-columns:repeat(4,1fr);gap:6px}
+#class-list button{display:flex;flex-direction:column;align-items:center;gap:2px;padding:4px;font:bold 11px system-ui,sans-serif}
+#class-list canvas{width:48px;height:60px;image-rendering:pixelated;pointer-events:none}
+#class-detail{font:12px/1.5 system-ui,sans-serif}
+#class-back,#class-ok{flex:1}
+@media (max-height:500px){#class-list canvas{width:32px;height:40px}.screen .panel.classes h1{display:none}#class-detail{font-size:11px;line-height:1.35;padding:5px}#class-list{gap:4px}}
+#layout{background:transparent}
+body.editing #game{filter:brightness(.6)}
+#class-detail b{display:inline}
+#class-detail>b{display:block}
+@media (orientation:landscape){#talk-btn{top:56%}}
+
+/* ---- tidy menu ---- */
+#menu .panel{max-width:440px;gap:8px}
+#menu .side-menu{display:grid;grid-template-columns:repeat(3,1fr);gap:5px}
+#menu .side-menu button{padding:6px 4px;font-size:11px;white-space:nowrap}
+.menu-actions{display:grid;grid-template-columns:repeat(6,1fr);gap:5px}
+.menu-actions button{grid-column:span 2;padding:6px 4px;font-size:11px}
+.menu-actions button:nth-child(n+4){grid-column:span 3}
+#key-help{white-space:pre-line}
+@media (pointer:coarse){#key-help{display:none}}
+@media (max-height:420px){#menu .panel{gap:5px;padding:8px}#menu button{padding-block:4px}#menu h1{font-size:14px}#key-help{display:none}}
+/* nothing from the game shows behind the menu */
+body.in-game:not(.playing) :is(.act,.stick,#map-box,#tracker,#talk-btn,#chat,#menu-btn,#hint,#title-tag){display:none}
+/* one row of tabs that scrolls sideways */
+#panel-tabs{flex:none;flex-wrap:nowrap;overflow-x:auto;touch-action:pan-x;scrollbar-width:none;margin-right:52px;padding-right:0;min-height:36px}
+#panel-tabs::-webkit-scrollbar{display:none}
+#panel-tabs button{flex:none}
+#panel p{line-height:1.4}
+.grid2{grid-template-columns:repeat(auto-fill,minmax(215px,1fr))}
+.row-line b{min-width:0;font-size:12px}
+.row-line b small{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.row-line button{flex:none;padding:4px 10px}
+/* equipment: your character beside the gear */
+.outfit{display:grid;grid-template-columns:120px minmax(0,1fr);gap:10px;align-items:start}
+.doll{position:sticky;top:0;display:flex;flex-direction:column;gap:5px}
+.doll canvas{width:120px;height:156px;background:radial-gradient(circle at 50% 70%,#3d5ea8,#141d35 75%);border:2px solid var(--frame);border-radius:10px}
+.doll button{padding:4px;font-size:11px}
+.doll-side{display:grid;gap:5px;grid-template-columns:repeat(auto-fill,minmax(230px,1fr));align-content:start}
+.doll-side>p{grid-column:1/-1}
+.row-line.slim{padding:3px 6px;min-width:0}
+.row-line.slim b{flex:1}
+.option b{font-weight:normal}
+.keys{display:grid;gap:4px;grid-template-columns:repeat(auto-fill,minmax(190px,1fr))}
+.keys button{min-width:84px}
+/* Cancel can be moved in Settings */
+#cancel-zone.placed{left:auto;top:auto;transform:none;right:calc(var(--r) + env(safe-area-inset-right));bottom:calc(var(--b) + env(safe-area-inset-bottom))}
+#cancel-zone{z-index:2;white-space:nowrap}
+body.editing #cancel-zone{z-index:5;outline:2px dashed #ffd76a}
+/* ---- very short landscape screens (a phone inside another app) ---- */
+@media (orientation:landscape) and (max-height:360px){
+  #title-tag{grid-template-columns:42px 118px;gap:1px 6px;padding:3px}
+  #portrait{width:42px;height:42px}
+  .bar{height:9px}.bar em{font-size:8px;line-height:9px}
+  #minimap{width:72px;height:53px}
+  #map-box{font-size:9px;padding:2px}
+  #menu-btn{right:calc(92px + env(safe-area-inset-right));padding:5px 9px}
+  #tracker{left:50%;right:auto;top:calc(6px + env(safe-area-inset-top));transform:translateX(-50%);max-width:200px;text-align:center}
+  #cancel-zone:not(.placed){top:72px}
+  #chat{top:calc(82px + env(safe-area-inset-top))}
+  #attack-btn{--r:10px;--b:10px;--s:68px}
+  #skill-0{--r:86px;--b:8px;--s:46px}
+  #skill-1{--r:80px;--b:60px;--s:46px}
+  #skill-2{--r:26px;--b:84px;--s:46px}
+  #parry-btn{--r:138px;--b:8px;--s:44px}
+  #dodge-btn{--r:10px;--b:138px;--s:44px}
+  #jump-btn{--r:62px;--b:130px;--s:44px}
+  .act{font-size:9px}
+}
+
+/* ---- chat ---- */
+#chat-form{grid-template-columns:1fr auto}
+#chat-channel{grid-column:1;grid-row:1;display:flex;gap:3px;min-width:0}
+#chat-form #chat-channel button{flex:1;padding:4px 2px;font:bold 10px system-ui,sans-serif;border-radius:12px;border-width:1px}
+#chat-form #chat-close{grid-column:2;grid-row:1}
+#chat-form input{grid-column:1;font-size:16px;padding:4px 8px;border-radius:14px}
+#chat-form button[type=submit]{grid-column:2;border-color:#e2c56a;border-radius:14px}
+#chat-form p{grid-column:1/-1}
+body:has(#chat-form:not([hidden])) :is(#map-box,#tracker){visibility:hidden}
+/* ---- pop-ups share one frame ---- */
+#toast,#talk-btn,#cancel-zone,#death b,#layout-bar{font-family:system-ui,sans-serif}
+#toast{background:linear-gradient(180deg,#1f2d55f5,#111a32f5);border:2px solid #e2c56a;border-radius:12px;box-shadow:inset 0 0 0 1px #0a1022,0 0 12px #e2c56a55;color:#fff0c4}
+#talk-btn{background:linear-gradient(180deg,#31487cf5,#1d2b4ff5);border:2px solid #e2c56a;box-shadow:0 0 10px #e2c56a66;color:#fff0c4}
+#cancel-zone{background:linear-gradient(180deg,#5c2233e6,#33101ce6);border:2px solid #ff9aa5}
+#cancel-zone.hot{background:#d93a48}
+/* ---- conversations ---- */
+#talk{position:fixed;left:50%;bottom:max(8px,env(safe-area-inset-bottom));transform:translateX(-50%);z-index:4;width:min(680px,calc(100vw - 16px));max-height:calc(100vh - 20px);display:grid;grid-template-columns:auto minmax(0,1fr);gap:8px 10px;padding:10px;
+  background:linear-gradient(180deg,#1f2d55f7,#111a32f7);border:2px solid var(--frame);border-radius:14px;box-shadow:inset 0 0 0 1px #0a1022,0 4px 18px #000a;font:13px/1.5 system-ui,sans-serif}
+#talk img{width:76px;height:76px;border:2px solid #e2c56a;border-radius:12px;align-self:start}
+#talk.plain{grid-template-columns:minmax(0,1fr)}
+#talk-words{display:flex;flex-direction:column;gap:3px;min-width:0;cursor:pointer}
+#talk-name{font-weight:bold;color:#ffd76a}#talk-name small{color:#b9c8ea;font-weight:normal;margin-left:6px}
+#talk-said{font-size:11px;color:#8fe3ff;font-style:italic}
+#talk-line{min-height:3em;white-space:pre-line}
+#talk-reward{font-size:11px;color:#9df59d}
+#talk-choices{grid-column:1/-1;display:flex;flex-wrap:wrap;gap:5px;max-height:34vh;overflow:auto;touch-action:pan-y}
+#talk-choices button{flex:1 1 150px;text-align:left;padding:6px 10px;font:12px system-ui,sans-serif;border-radius:10px}
+#talk-choices button.quest{border-color:#e2c56a;color:#fff0c4}
+#talk-choices button.leave{flex:0 1 110px;text-align:center;opacity:.85}
+@media (max-height:360px){#talk{gap:5px 8px;padding:7px;font-size:12px}#talk img{width:56px;height:56px}#talk-line{min-height:2.6em}#talk-choices button{padding:4px 8px;flex-basis:135px}}
+body:has(#talk:not([hidden])) #toast{top:8px}
+/* messages sit at the bottom while a menu is open, so they cover less */
+body.in-game:not(.playing) #toast{top:auto;bottom:max(8px,env(safe-area-inset-bottom))}
+body.in-game:has(#talk:not([hidden])) #toast{top:8px;bottom:auto}
+/* room for the key letter under each button's name */
+@media (pointer:fine){.act svg{width:40%;height:40%}.act span{margin-top:-3px;margin-bottom:5px;font-size:9px}.act kbd{bottom:1px}}

@@ -1,5 +1,5 @@
-// Chibi characters, built in layers from an "appearance" object.
-// Each frame is 48 x 60 art pixels, shown 24 x 30 game units.
+// Chibi characters, built in layers from an "appearance" object and painted by code.
+// Each frame is 40 x 52 game units, painted at 4 pixels per unit.
 (function () {
   const colors = list => list.map(([label, value]) => ({ label, value }));
   const words = list => list.map(v => ({ label: v[0].toUpperCase() + v.slice(1), value: v }));
@@ -11,10 +11,10 @@
     hairStyle: words(['spiky', 'short', 'long', 'ponytail', 'shaved']),
     hair: colors([['Black', '#2a2533'], ['Brown', '#73432b'], ['Blond', '#e8c15a'], ['Ginger', '#cf6430'], ['Silver', '#d3d6e2'], ['Teal', '#2f9c95'], ['Violet', '#6e4aa8']]),
     eyes: colors([['Blue', '#3566c4'], ['Brown', '#7a4220'], ['Green', '#1f8a4c'], ['Red', '#b52e2e'], ['Violet', '#7a3cb0']]),
-    outfit: words(['coat', 'tunic', 'vest', 'robe']),
+    outfit: words(['adventurer', 'coat', 'tunic', 'vest', 'robe', 'armor']),
     shirt: colors([['Black', '#2c2a38'], ['Blue', '#2f55a8'], ['Red', '#c0353b'], ['Green', '#3f8a5a'], ['Purple', '#6a449c'], ['Gold', '#d29b35'], ['White', '#e8e4da']]),
     pants: colors([['Slate', '#3d3a52'], ['Brown', '#6e4f35'], ['Navy', '#283660'], ['Olive', '#545c35'], ['Black', '#25232e']]),
-    accessory: words(['scarf', 'none', 'headband', 'glasses', 'cape']),
+    accessory: words(['scarf', 'none', 'headband', 'glasses', 'cape', 'hood']),
     trim: cloth
   };
 })();
@@ -22,144 +22,406 @@ Aether.defaultAppearance = Object.fromEntries(Object.entries(Aether.lookOptions)
 
 Aether.sprites = {
   DIRECTIONS: ['down', 'up', 'left', 'right'],
-  build(look) {
-    const sheet = {};
-    for (const dir of this.DIRECTIONS) sheet[dir] = [0, 1, 2, 3, 4].map(f => this.frame(look, dir, f));
-    return sheet;
+  W: 40, H: 52, FOOT: 48,   // picture size and where the feet are, in game units
+  RES: 4,                   // picture pixels per game unit
+  WALK: 8, IDLE: 4,         // animation frames
+  INK: '#1a1224',
+
+  // Pictures are painted the first time they are needed, then kept.
+  build(look) { return { look, cache: new Map() }; },
+  get(sheet, dir, anim, i, noArm) {
+    const key = dir + anim + i + (noArm ? 'x' : '');
+    let c = sheet.cache.get(key);
+    if (!c) sheet.cache.set(key, c = this.paint(sheet.look, dir, anim, i, noArm));
+    return c;
+  },
+  // A standing picture, for menus and villagers.
+  frame(look, dir, i = 0) { return this.paint(look, dir, i ? 'walk' : 'idle', i, false); },
+  // Draw a picture so the feet are at (x, y).
+  place(g, image, x, y) {
+    const smooth = g.imageSmoothingEnabled;
+    g.imageSmoothingEnabled = true;
+    g.drawImage(image, x - this.W / 2, y - this.FOOT, this.W, this.H);
+    g.imageSmoothingEnabled = smooth;
   },
 
-  // Lighten (amount > 0) or darken a "#rrggbb" color.
-  shade(hex, amount) {
-    const n = parseInt(hex.slice(1), 16);
+  // Lighten (amount > 0) or darken a color.
+  shade(color, amount) {
+    const n = parseInt(color.slice(1), 16);
     const mix = v => Math.round(amount > 0 ? v + (255 - v) * amount : v * (1 + amount));
-    return `rgb(${mix(n >> 16)},${mix((n >> 8) & 255)},${mix(n & 255)})`;
+    return '#' + [n >> 16, (n >> 8) & 255, n & 255].map(v => mix(v).toString(16).padStart(2, '0')).join('');
   },
 
-  frame(look, dir, frame) {
-    const c = document.createElement('canvas');
-    c.width = 48; c.height = 60;
-    const g = c.getContext('2d');
-    const r = (color, x, y, w, h) => { g.fillStyle = color; g.fillRect(x, y, w, h); };
-    const oval = (color, x, y, rx, ry) => Aether.art.oval(g, color, x, y, rx, ry);
+  // ---- small drawing helpers ----
+  // points: [x, y] = straight line, [cx, cy, x, y] = curve.
+  path(g, points) {
+    g.beginPath(); g.moveTo(points[0][0], points[0][1]);
+    for (const p of points.slice(1)) p.length === 4 ? g.quadraticCurveTo(...p) : g.lineTo(p[0], p[1]);
+    g.closePath();
+  },
+  // A filled shape with a dark outline around it.
+  shape(g, points, fill, line = 1.1) {
+    this.path(g, points);
+    if (line) { g.strokeStyle = this.INK; g.lineWidth = line; g.lineJoin = 'round'; g.stroke(); }
+    g.fillStyle = fill; g.fill();
+  },
+  flat(g, points, fill) { this.path(g, points); g.fillStyle = fill; g.fill(); },
+  ball(g, x, y, rx, ry, fill, line = 1.1) {
+    g.beginPath(); g.ellipse(x, y, rx, ry, 0, 0, 6.29);
+    if (line) { g.strokeStyle = this.INK; g.lineWidth = line; g.stroke(); }
+    g.fillStyle = fill; g.fill();
+  },
+  // A rounded limb from one point to another.
+  limb(g, x1, y1, x2, y2, width, color) {
+    g.lineCap = 'round';
+    for (const [c, w] of [[this.INK, width + 1.1], [color, width], [this.shade(color, 0.22), width * 0.35]]) {
+      g.strokeStyle = c; g.lineWidth = w; g.beginPath(); g.moveTo(x1, y1); g.lineTo(x2, y2); g.stroke();
+    }
+  },
+
+  // Everything the outfit decides about colors.
+  colors(look) {
     const gear = k => Aether.items && Aether.items[look[k]];
-    const shirt = gear('gc') ? gear('gc').color : look.shirt, pants = gear('gl') ? gear('gl').color : look.pants;
-    const boots = gear('gf') ? gear('gf').color : '#4a2f22';
-    const s = (col, a) => this.shade(col, a);
-    const ink = '#1b1420', left = dir === 'left', side = left || dir === 'right', back = dir === 'up';
-    const step = frame === 1 ? 1 : frame === 3 ? -1 : 0, bob = frame === 2 || frame === 4 ? -2 : 0;
-    const wide = look.body === 'broad' ? 2 : 0;
-    const cape = () => {
-      if (look.accessory !== 'cape') return;
-      const x = side ? (left ? 24 : 8) : 12, w = side ? 16 : 24;
-      r(ink, x - 2, 31 + bob, w + 4, 25); r(look.trim, x, 32 + bob, w, 22); r(s(look.trim, -0.3), x, 48 + bob, w, 6);
-      r(s(look.trim, 0.25), x + 2, 33 + bob, 2, 18);
+    const kind = look.outfit, top = gear('gc') ? gear('gc').color : look.shirt;
+    const white = '#eeeaf6';
+    return {
+      top, pants: gear('gl') ? gear('gl').color : look.pants,
+      boots: gear('gf') ? gear('gf').color : kind === 'armor' ? '#aab3c8' : '#4a3040',
+      jacket: kind === 'adventurer' ? white : kind === 'armor' ? '#c3ccdf' : top,
+      sleeve: kind === 'adventurer' ? white : kind === 'armor' ? '#8f9ab3' : top,
+      cap: gear('gh') ? gear('gh').color : null,
+      weapon: gear('gw') ? gear('gw').weapon : null
     };
-    if (!back) cape();
+  },
 
-    // legs
-    const legs = side ? [[19 - step * 5, 0], [24 + step * 5, 0]] : [[16, step > 0 ? 3 : 0], [26, step < 0 ? 3 : 0]];
-    for (const [x, lift] of legs) {
-      r(ink, x - 2, 44, 10, 15 - lift); r(pants, x, 44, 6, 8 - lift); r(s(pants, 0.18), x, 44, 2, 7 - lift);
-      r(boots, x, 51 - lift, 6, 6); r(s(boots, 0.3), x, 51 - lift, 6, 2);
-      if (side) r(boots, left ? x - 2 : x + 6, 54 - lift, 2, 3);
-    }
-
-    // torso
-    const tx = (side ? 17 : 14) - wide, tw = (side ? 14 : 20) + wide * 2, ty = 31 + bob;
-    r(ink, tx - 2, ty - 1, tw + 4, 17);
-    r(shirt, tx, ty, tw, 15); r(s(shirt, 0.2), tx, ty, 3, 14); r(s(shirt, -0.3), tx + tw - 3, ty, 3, 15);
-    if (look.outfit === 'coat') {
-      r(ink, tx - 2, ty + 14, tw + 4, 7); r(shirt, tx, ty + 14, tw, 5);
-      if (dir === 'down') { r('#e9e4d8', 21, ty, 6, 9); r(shirt, 23, ty + 2, 2, 7); r(look.trim, tx, ty, 3, 19); r(look.trim, tx + tw - 3, ty, 3, 19); }
-      if (side) r(look.trim, left ? tx : tx + tw - 2, ty, 2, 19);
-    }
-    if (look.outfit === 'vest' && dir === 'down') { r('#e9e4d8', 20, ty, 8, 12); r('#c9c2b2', 23, ty, 2, 12); }
-    if (look.outfit === 'robe') {
-      r(ink, tx - 3, ty + 14, tw + 6, 11); r(shirt, tx - 1, ty + 14, tw + 2, 9); r(s(shirt, -0.3), tx - 1, ty + 20, tw + 2, 3);
-      if (!back) r('#f2cf6a', side ? (left ? tx + 1 : tx + tw - 3) : 23, ty, 2, 23);
-    }
-    if (look.outfit !== 'robe') { r('#3a2618', tx, ty + 11, tw, 3); r('#f2cf6a', side ? (left ? tx + 2 : tx + tw - 5) : 22, ty + 11, 4, 3); }
-
-    // arms
-    const arm = (x, swing) => {
-      const y = ty + 1 + swing;
-      r(ink, x - 2, y - 1, 9, 17); r(shirt, x, y, 5, 10); r(s(shirt, 0.2), x, y, 2, 9); r(look.trim, x, y + 8, 5, 2);
-      r(look.skin, x, y + 10, 5, 4); r(s(look.skin, -0.2), x, y + 13, 5, 1);
+  // One picture. Coordinates: (0, 0) is between the feet, up is negative.
+  paint(look, dir, anim, i, noArm) {
+    const c = document.createElement('canvas');
+    c.width = this.W * this.RES; c.height = this.H * this.RES;
+    const g = c.getContext('2d');
+    g.scale(this.RES, this.RES); g.translate(this.W / 2, this.FOOT);
+    if (dir === 'right') g.scale(-1, 1); // right is the mirror of left
+    const walk = anim === 'walk', phase = i / (walk ? this.WALK : this.IDLE) * Math.PI * 2;
+    const p = {
+      look, col: this.colors(look), side: dir === 'left' || dir === 'right', back: dir === 'up', noArm,
+      swing: walk ? Math.sin(phase) : 0,
+      bob: walk ? -Math.abs(Math.sin(phase)) * 1.1 + 0.3 : -(1 - Math.cos(phase)) * 0.35,
+      wave: Math.sin(phase + 1), wide: look.body === 'broad' ? 1.1 : 0, moving: walk
     };
-    if (side) arm(21 + step * 4, 0); else { arm(8 - wide, step * 2); arm(35 + wide, -step * 2); }
-    if (back) cape();
+    if (!p.back) this.cloak(g, p);
+    this.legs(g, p);
+    this.body(g, p);
+    if (p.back) this.cloak(g, p);
+    this.head(g, p);
+    this.scarf(g, p);
+    this.arms(g, p);
+    return c;
+  },
 
-    // head
-    const hy = bob;
-    oval(ink, 24, 18 + hy, 17, 16);
-    oval(look.skin, 24, 19 + hy, 15, 14);
-    if (!back) r(s(look.skin, -0.12), 14, 29 + hy, 20, 2);
+  // Cape: hangs behind and streams when you walk.
+  cloak(g, p) {
+    if (p.look.accessory !== 'cape') return;
+    const col = p.look.trim, y = -18 + p.bob, flow = p.moving ? 2.5 : 0, w = p.wave * (p.moving ? 1.8 : 0.7);
+    const pts = p.side
+      ? [[0, y], [5, y + 1], [8 + flow, -12, 9 + flow * 2 + w, -3 - flow], [4 + flow, -5], [1, -2, -1, -6]]
+      : [[-6, y], [6, y], [11 + w, -10, 9.5 + w, -2], [4, -4.5, 0, -1.5], [-4, -4.5, -9.5 - w, -2], [-11 - w, -10, -6, y]];
+    this.shape(g, pts, col);
+    this.flat(g, p.side ? [[3, y + 3], [7 + flow, -10], [7 + flow + w, -5], [3, -7]] : [[1, y + 4], [6 + w, -5], [2, -4], [-2, -10]], this.shade(col, -0.28));
+  },
 
-    // hair
-    const h = look.hair, hl = s(h, 0.28), hd = s(h, -0.35), style = look.hairStyle;
-    const tuft = (x, y, dx, dy, w) => { // a pointed lock of hair
-      for (let t = 0; t <= 1; t += 0.1) r(t > 0.55 ? h : hd, Math.round(x + dx * t - w * (1 - t) / 2), Math.round(y + dy * t), Math.max(1, Math.round(w * (1 - t))), 2);
-    };
-    if (style === 'shaved') { oval(s(h, 0.1), 24, 11 + hy, 12, 6); oval(look.skin, 24, 16 + hy, 13, 7); }
-    else {
-      oval(ink, 24, 12 + hy, 17, 11);
-      oval(h, 24, 12 + hy, 16, 10);
-      if (back) { oval(h, 24, 20 + hy, 16, 12); r(hd, 12, 27 + hy, 24, 3); }
-      else if (side) { r(h, left ? 25 : 9, 12 + hy, 14, 18); r(hd, left ? 33 : 9, 26 + hy, 6, 4); tuft(left ? 14 : 34, 10 + hy, left ? -4 : 4, 11, 9); }
-      else {
-        r(h, 8, 14 + hy, 5, 14); r(h, 35, 14 + hy, 5, 14);
-        tuft(15, 11 + hy, -3, 11, 9); tuft(23, 10 + hy, 2, 12, 10); tuft(32, 11 + hy, 3, 10, 9);
-      }
-      oval(hl, 19, 7 + hy, 6, 2); r(hl, 28, 6 + hy, 5, 2);
-      if (style === 'spiky') { tuft(14, 8 + hy, -9, -5, 9); tuft(21, 5 + hy, -3, -7, 9); tuft(30, 5 + hy, 6, -6, 9); tuft(36, 10 + hy, 9, -1, 8); tuft(11, 16 + hy, -7, 4, 7); tuft(37, 16 + hy, 7, 4, 7); }
-      if (style === 'long') {
-        if (back) { r(ink, 7, 18 + hy, 34, 24); r(h, 9, 18 + hy, 30, 22); r(hl, 14, 20 + hy, 3, 18); r(hd, 28, 24 + hy, 2, 16); }
-        else if (side) { r(h, left ? 29 : 8, 18 + hy, 11, 24); r(hd, left ? 36 : 8, 22 + hy, 3, 20); }
-        else { r(h, 6, 18 + hy, 7, 22); r(h, 35, 18 + hy, 7, 22); r(hd, 6, 34 + hy, 4, 6); r(hd, 38, 34 + hy, 4, 6); }
-      }
-      if (style === 'ponytail') {
-        if (back) { r('#f2cf6a', 20, 24 + hy, 8, 3); tuft(24, 27 + hy, 0, 18, 12); }
-        else if (side) { r('#f2cf6a', left ? 37 : 8, 16 + hy, 3, 6); tuft(left ? 41 : 7, 19 + hy, left ? 3 : -3, 20, 9); }
-        else tuft(39, 18 + hy, 5, 17, 8);
-      }
+  legs(g, p) {
+    const { col } = p, robe = p.look.outfit === 'robe';
+    const legs = p.side ? [[1.2, -p.swing * 4.5, -1], [-1.2, p.swing * 4.5, 1]] : [[-3, 0, -1], [3, 0, 1]];
+    for (const [hip, reach, which] of legs) {
+      const lift = Math.max(0, which * p.swing) * (p.side ? 2 : 2.6);
+      const x = hip + reach, foot = -1.6 - lift;
+      if (!robe) this.limb(g, hip, -10 + p.bob, x, foot - 2, 3.4 + p.wide * 0.5, col.pants);
+      // boot with a toe and a cuff
+      const toe = p.side ? -1.6 : 0;
+      this.shape(g, [[x - 2.2, foot - 3.4], [x + 2.2, foot - 3.4], [x + 2.4, foot + 1.2], [x + toe - 2.8, foot + 1.4], [x + toe - 2.6, foot - 0.4], [x - 2.2, foot - 1]], col.boots);
+      this.flat(g, [[x - 2.2, foot - 3.4], [x + 2.2, foot - 3.4], [x + 2.2, foot - 2.3], [x - 2.2, foot - 2.3]], this.shade(col.boots, 0.35));
     }
+  },
 
+  body(g, p) {
+    const { col, look } = p, kind = look.outfit, y = p.bob, s = (c, a) => this.shade(c, a);
+    const w = (p.side ? 3.6 : 5.6) + p.wide, flow = p.moving ? p.wave * 1.2 : p.wave * 0.3;
+    const trim = look.trim;
+    // long parts first: coat tails, robe skirt
+    if (kind === 'robe') {
+      this.shape(g, [[-w, -11 + y], [w, -11 + y], [w + 2.4 + flow * 0.4, -1.6], [0, -0.6, -w - 2.4 + flow * 0.4, -1.6]], col.top);
+      this.flat(g, [[w * 0.2, -10 + y], [w, -10 + y], [w + 2 + flow * 0.4, -2.2], [w * 0.5, -1.4]], s(col.top, -0.25));
+      this.flat(g, [[-w - 2 + flow * 0.4, -3], [w + 2 + flow * 0.4, -3], [w + 2.3, -1.9], [0, -1, -w - 2.3, -1.9]], trim);
+      if (!p.back) this.flat(g, p.side ? [[-w, -11 + y], [-w + 1.2, -11 + y], [-w - 0.6, -2], [-w - 2, -2]] : [[-0.9, -11 + y], [0.9, -11 + y], [1.2, -1.4], [-1.2, -1.4]], trim);
+    }
+    if (kind === 'adventurer' || kind === 'coat') {
+      const tail = sign => {
+        this.shape(g, [[sign * w * 0.35, -11 + y], [sign * w, -11 + y], [sign * (w + 2) + flow, -3.5], [sign * (w * 0.6) + flow, -4.5]], col.jacket);
+        this.flat(g, [[sign * w * 0.4, -10 + y], [sign * w * 0.6, -10 + y], [sign * w * 0.8 + flow, -4.5], [sign * w * 0.6 + flow, -4.6]], trim);
+      };
+      if (p.side) tail(1); else { tail(-1); tail(1); }
+    }
+    // torso: narrow waist, wider shoulders
+    const torso = [[-w, -18.5 + y], [0, -20.5 + y, w, -18.5 + y], [w * 0.74, -10 + y], [-w * 0.74, -10 + y]];
+    const under = kind === 'adventurer' || kind === 'vest' || kind === 'coat' ? '#2b2740' : col.jacket;
+    this.shape(g, torso, p.back ? col.jacket : under);
+    if (kind === 'adventurer' || kind === 'coat' || kind === 'vest') {
+      const lapel = (sign, inner) => {
+        this.flat(g, [[sign * w, -18.5 + y], [sign * inner, -19 + y], [sign * (inner - 0.3), -13 + y], [sign * w * 0.76, -10.4 + y]], col.jacket);
+        this.flat(g, [[sign * inner, -19 + y], [sign * (inner + 1), -18.8 + y], [sign * (inner + 0.6), -11 + y], [sign * (inner - 0.3), -13 + y]], trim);
+      };
+      if (!p.back) { if (p.side) lapel(-1, 0.6); else { lapel(-1, 1.6); lapel(1, 1.6); } }
+      else this.flat(g, [[-0.5, -18 + y], [0.5, -18 + y], [0.5, -11 + y], [-0.5, -11 + y]], trim);
+    }
+    if (kind === 'tunic' && !p.back) {
+      this.flat(g, [[-2, -19.6 + y], [2, -19.6 + y], [0, -15 + y]], '#e9e2d0');
+      this.limb(g, -w * 0.8, -17.5 + y, w * 0.6, -11.5 + y, 1.1, '#7a4c2e'); // strap
+    }
+    if (kind === 'armor') {
+      this.flat(g, [[-w * 0.8, -18 + y], [-w * 0.2, -18.5 + y], [-w * 0.4, -12 + y], [-w * 0.7, -12 + y]], '#f4f7ff');
+      this.flat(g, [[w * 0.45, -18.5 + y], [w * 0.95, -17.5 + y], [w * 0.7, -10.6 + y], [w * 0.4, -10.6 + y]], '#7d879f');
+      this.shape(g, [[-2.2, -16.5 + y], [2.2, -16.5 + y], [2.6, -5], [0, -3.5], [-2.6, -5]], col.top, 0.8);
+      this.ball(g, 0, -14 + y, 1.2, 1.2, '#f2cf6a', 0.5);
+      for (const sign of p.side ? [1] : [-1, 1]) this.shape(g, [[sign * w * 0.45, -10.5 + y], [sign * (w + 0.8), -10.5 + y], [sign * (w + 1.2), -6.5], [sign * w * 0.6, -6]], '#aab3c8', 0.8);
+    }
+    // side shading, belt and buckle
+    this.flat(g, [[w * 0.55, -18.6 + y], [w, -18.4 + y], [w * 0.74, -10.2 + y], [w * 0.45, -10.2 + y]], 'rgba(20,10,40,0.22)');
+    this.shape(g, [[-w * 0.82, -11.8 + y], [w * 0.82, -11.8 + y], [w * 0.8, -9.6 + y], [-w * 0.8, -9.6 + y]], '#4b2d22', 0.6);
+    if (!p.back) this.ball(g, p.side ? -w * 0.5 : 0, -10.7 + y, 1.1, 0.9, '#f2cf6a', 0.5);
+  },
+
+  head(g, p) {
+    const { look, col } = p, y = p.bob - 27.5, s = (c, a) => this.shade(c, a);
+    const hair = look.hair, light = s(hair, 0.32), dark = s(hair, -0.35), style = look.hairStyle, skin = look.skin;
+    const flow = p.wave * (p.moving ? 0.9 : 0.35);
+    if (style === 'long' && !p.back) this.shape(g, [[-8, y - 2], [8, y - 2], [10 + flow, y + 11], [5, y + 9], [0, y + 12, -5, y + 9], [-10 + flow, y + 11]], dark);
+    if (style === 'ponytail' && !p.back) this.shape(g, [[4, y - 5], [13 + flow, y - 2, 11 + flow * 2, y + 11], [8, y + 4, 4, y + 1]], dark);
     // face
-    const eye = x => {
-      r(ink, x, 19 + hy, 6, 2); r('#fff', x, 21 + hy, 6, 6); r(look.eyes, x + 1, 21 + hy, 4, 6);
-      r(s(look.eyes, -0.5), x + 2, 22 + hy, 2, 4); r('#fff', x + 1, 22 + hy, 2, 2);
+    if (!p.side) for (const x of [-7.6, 7.6]) this.ball(g, x, y + 1.5, 1.3, 1.8, skin, 0.8);
+    this.shape(g, p.side
+      ? [[-7, y - 6], [3, y - 9, 7, y - 2], [7, y + 4, 2, y + 6], [-2, y + 8.6, -5, y + 6.4], [-7.6, y + 4, -7.2, y + 1.5], [-8.4, y + 0.6], [-7.2, y - 1.2]]
+      : [[-7.6, y - 4], [0, y - 10, 7.6, y - 4], [7.8, y + 3, 4.6, y + 6], [0, y + 9.6, -4.6, y + 6], [-7.8, y + 3, -7.6, y - 4]], p.back ? dark : skin);
+    if (!p.back) {
+      this.flat(g, p.side ? [[-6, y - 2], [5, y - 3], [5, y - 0.6], [-6, y - 0.2]] : [[-7, y - 3], [7, y - 3], [7, y - 0.8], [-7, y - 0.8]], s(skin, -0.14)); // fringe shadow
+      this.face(g, p, y);
+    }
+    this.hair(g, p, y, { hair, light, dark, style, flow });
+    if (look.accessory === 'headband') {
+      this.shape(g, [[-8.2, y - 4.6], [0, y - 6.4, 8.2, y - 4.6], [8.2, y - 2.6], [0, y - 4.4, -8.2, y - 2.6]], look.trim, 0.7);
+      this.shape(g, [[6.8, y - 3.8], [11 + flow, y - 3, 12 + flow * 2, y + 2], [8, y - 1]], s(look.trim, -0.2), 0.7);
+    }
+    if (look.accessory === 'glasses' && !p.back) {
+      g.strokeStyle = '#e4ecff'; g.lineWidth = 0.55;
+      for (const x of p.side ? [-6.2] : [-5.6, 1]) g.strokeRect(x, y - 0.6, 4.6, 3.8);
+      if (!p.side) { g.beginPath(); g.moveTo(-1, y + 1); g.lineTo(1, y + 1); g.stroke(); }
+    }
+    if (look.accessory === 'hood') this.hood(g, p, y);
+    if (col.cap) {
+      this.shape(g, [[-9, y - 4], [-7, y - 13, 0, y - 13.4], [7, y - 13, 9, y - 4], [0, y - 6.6, -9, y - 4]], col.cap);
+      this.flat(g, [[-5, y - 11], [0, y - 12.6, 3, y - 11.6], [-3, y - 9]], s(col.cap, 0.3));
+    }
+  },
+
+  face(g, p, y) {
+    const { look } = p, iris = look.eyes, s = (c, a) => this.shade(c, a);
+    for (const x of p.side ? [-4.6] : [-3.5, 3.5]) {
+      const w = p.side ? 1.6 : 1.95;
+      this.flat(g, [[x - w, y + 0.2], [x, y - 1, x + w, y + 0.2], [x + w * 0.8, y + 3], [x, y + 3.8, x - w * 0.8, y + 3]], '#fff');
+      this.ball(g, x, y + 1.7, w * 0.72, 1.85, iris, 0);
+      this.ball(g, x, y + 2, w * 0.36, 1.05, s(iris, -0.65), 0);
+      this.ball(g, x - 0.45, y + 0.9, 0.52, 0.6, '#fff', 0);
+      this.ball(g, x + 0.5, y + 2.7, 0.26, 0.3, '#fff', 0);
+      g.strokeStyle = this.INK; g.lineCap = 'round'; g.lineWidth = 0.95; // lashes
+      g.beginPath(); g.moveTo(x - w - 0.2, y + 0.3); g.quadraticCurveTo(x, y - 1.5, x + w + 0.2, y + 0.3); g.stroke();
+      g.lineWidth = 0.55; g.strokeStyle = s(look.hair, -0.3); // brow
+      const d = x < 0 ? 1 : -1;
+      g.beginPath(); g.moveTo(x - w * d, y - 2.6); g.lineTo(x + w * d, y - 2); g.stroke();
+    }
+    g.strokeStyle = s(look.skin, -0.45); g.lineWidth = 0.55;
+    g.beginPath(); g.moveTo(p.side ? -6.4 : -1, y + 5.6); g.quadraticCurveTo(p.side ? -5.4 : 0, y + 6.2, p.side ? -4.4 : 1, y + 5.6); g.stroke();
+    for (const x of p.side ? [-3] : [-5.4, 5.4]) this.ball(g, x, y + 4.2, 1.2, 0.65, 'rgba(235,100,110,0.3)', 0);
+  },
+
+  hair(g, p, y, o) {
+    const { hair, light, dark, style, flow } = o;
+    if (style === 'shaved') {
+      this.shape(g, [[-8, y - 2], [-8, y - 10, 0, y - 10.4], [8, y - 10, 8, y - 2], [5, y - 6], [0, y - 7.4, -5, y - 6]], this.shade(hair, 0.08), 0.9);
+      return;
+    }
+    let pts;
+    if (p.back) {
+      pts = style === 'spiky'
+        ? [[-8, y + 4], [-11.5, y + 1], [-9, y - 2], [-12, y - 5], [-8, y - 7], [-9.5, y - 12], [-4, y - 10.5], [-2, y - 14], [2, y - 11], [7, y - 13.5], [7, y - 9], [12, y - 8], [9, y - 4], [11.5, y], [8.5, y + 2], [9, y + 6], [4, y + 4], [2, y + 7.4], [-2, y + 4.6], [-6, y + 7]]
+        : [[-8.6, y + 3], [-10, y - 12, 0, y - 12], [10, y - 12, 8.6, y + 3], [4, y + 7, 0, y + 6], [-4, y + 7, -8.6, y + 3]];
+    } else if (p.side) {
+      pts = style === 'spiky'
+        ? [[-7.6, y + 1], [-10.5, y - 3], [-8, y - 5], [-10, y - 9], [-4, y - 9.4], [-3, y - 14], [1.5, y - 11], [8, y - 13], [7, y - 8.4], [13, y - 6], [8.6, y - 3], [11.5, y + 2], [7.6, y + 1.6], [8, y + 7], [4, y + 3], [3, y - 2], [0.6, y - 4.6], [-1.6, y - 1], [-2.6, y - 5], [-5.4, y - 2.4]]
+        : [[-7.8, y + 0.6], [-10, y - 12, 0, y - 11.6], [10, y - 11, 8.6, y + 2], [7, y + 6, 3, y + 5], [3, y - 3], [-3, y - 3, -7.8, y + 0.6]];
+    } else {
+      pts = style === 'spiky'
+        ? [[-8, y + 5.6], [-9, y], [-12.5, y - 2], [-9, y - 5], [-11, y - 9.6], [-6, y - 9], [-5, y - 14], [-0.6, y - 11], [3.6, y - 14.4], [5, y - 10.6], [10.6, y - 11], [9, y - 6.4], [12.5, y - 3], [9, y - 1], [9, y + 5], [6.6, y], [5.4, y - 3.4], [3.6, y + 0.4], [2, y - 4.6], [0.4, y - 0.4], [-2, y - 4.8], [-4, y - 0.8], [-5, y - 3.6], [-6.8, y + 0.6]]
+        : [[-8.2, y + (style === 'short' ? 2 : 6)], [-10.6, y - 12.4, 0, y - 12], [10.6, y - 12.4, 8.2, y + (style === 'short' ? 2 : 6)], [6, y - 3], [3.6, y - 1.8], [1, y - 4.4], [-2.4, y - 1], [-4.4, y - 4], [-6.4, y - 0.6]];
+    }
+    this.shape(g, pts, hair);
+    // a band of shine and a few strands
+    this.flat(g, p.side ? [[-6, y - 7.6], [0, y - 10.6, 6, y - 8.4], [0, y - 8.4, -4, y - 6]] : [[-7, y - 6.6], [-2, y - 11.4, 5, y - 9.6], [0, y - 8.8, -5.4, y - 5.4]], light);
+    g.strokeStyle = dark; g.lineWidth = 0.7; g.lineCap = 'round';
+    for (const x of [-4, 1, 5]) { g.beginPath(); g.moveTo(x * 0.6, y - 9); g.quadraticCurveTo(x, y - 6, x + (x < 0 ? -1.4 : 1.4), y - 3.6); g.stroke(); }
+    if (p.back && style === 'long') this.shape(g, [[-8, y - 1], [8, y - 1], [9.5 + flow, y + 14], [4, y + 12], [0, y + 15, -4, y + 12], [-9.5 + flow, y + 14]], hair);
+    if (style === 'ponytail') {
+      if (p.back) { this.shape(g, [[-3, y - 1], [3, y - 1], [4 + flow, y + 6, 1 + flow * 2, y + 14], [-4, y + 7, -3, y - 1]], hair); }
+      this.ball(g, p.back ? 0 : 6.5, y - (p.back ? 1 : 7), 1.8, 1.2, '#f2cf6a', 0.6);
+    }
+  },
+
+  hood(g, p, y) {
+    const cloth = p.look.trim, s = (c, a) => this.shade(c, a);
+    if (p.back) {
+      this.shape(g, [[-10.5, y + 7], [-12.5, y - 14, 0, y - 14.5], [12.5, y - 14, 10.5, y + 7], [0, y + 11, -10.5, y + 7]], cloth);
+      this.flat(g, [[-1, y - 12], [1, y - 12], [0.6, y + 8], [-0.6, y + 8]], s(cloth, -0.3));
+    } else if (p.side) {
+      this.shape(g, [[-9, y - 3], [-8, y - 15, 2, y - 14], [13, y - 12, 11, y + 4], [8, y + 9], [1.5, y + 7], [4, y, 2, y - 5], [-2, y - 9, -9, y - 3]], cloth);
+      this.flat(g, [[4, y - 11], [10, y - 6, 9, y + 3], [7, y - 3]], s(cloth, -0.3));
+    } else {
+      this.shape(g, [[-9, y + 8], [-13, y - 13, 0, y - 14.6], [13, y - 13, 9, y + 8], [6.4, y + 6], [8.6, y - 8, 0, y - 8.4], [-8.6, y - 8, -6.4, y + 6]], cloth);
+      this.flat(g, [[-9, y - 7], [-6, y - 12.6, 0, y - 13], [-7, y - 8.6]], s(cloth, 0.28));
+    }
+  },
+
+  // Scarf: wraps the neck, with a tail that flutters behind.
+  scarf(g, p) {
+    if (p.look.accessory !== 'scarf') return;
+    const col = p.look.trim, y = p.bob - 19.6, lift = p.moving ? 3 : 0, w = p.wave * (p.moving ? 2 : 0.8), s = (c, a) => this.shade(c, a);
+    const tail = p.side ? [[2, y], [9, y - 1, 13 + lift + w, y + 5 - lift], [11 + lift, y + 7 - lift], [8, y + 3, 3, y + 2.4]]
+      : p.back ? [[-3, y], [3, y], [6 + w, y + 7, 4 + w * 1.5, y + 13 - lift], [1 + w, y + 11], [-1, y + 12 - lift, -2, y + 5]]
+        : [[3.4, y + 1], [8, y + 2, 10 + w + lift, y + 9 - lift], [7.6 + w, y + 8.4 - lift], [6 + w, y + 11 - lift, 3, y + 5]];
+    this.shape(g, tail, col);
+    this.shape(g, [[-6, y - 1.6], [0, y + 0.6, 6, y - 1.6], [6.4, y + 1.4], [0, y + 4.6, -6.4, y + 1.4]], col, 0.8);
+    this.flat(g, [[-5, y + 0.2], [0, y + 2.2, 5, y + 0.2], [0, y + 1.2, -5, y + 0.2]], s(col, 0.28));
+  },
+
+  arms(g, p) {
+    const { col, look } = p, y = p.bob, out = 5.6 + p.wide;
+    const weapon = col.weapon, mitts = weapon === 'gauntlets';
+    // [shoulder x, hand x, hand y, is the weapon hand]
+    const arms = p.side ? [[0.6, -0.8 + p.swing * 4.2, -9.4 + y - Math.abs(p.swing), true]]
+      : [[-out, -out - 1.6, -9.6 + y - p.swing * 1.8, false], [out, out + 1.6, -9.6 + y + p.swing * 1.8, true]];
+    for (const [sx, hx, hy, main] of arms) {
+      if (main && p.noArm) continue;
+      if (main && weapon && !mitts) this.held(g, p, hx, hy, weapon);
+      this.limb(g, sx, -17 + y, hx, hy, 2.9 + p.wide * 0.4, col.sleeve);
+      this.limb(g, sx + (hx - sx) * 0.72, -17 + y + (hy + 17 - y) * 0.72, hx, hy, 3, look.outfit === 'armor' ? '#dbe2f0' : look.trim);
+      if (mitts) { this.ball(g, hx, hy + 1, 2.6, 2.5, '#c9d1e3'); this.flat(g, [[hx - 2.2, hy - 0.4], [hx + 2.2, hy - 0.4], [hx + 2.2, hy + 0.5], [hx - 2.2, hy + 0.5]], '#f2cf6a'); }
+      else this.ball(g, hx, hy + 0.6, 1.6, 1.6, look.outfit === 'armor' ? '#c9d1e3' : look.skin, 0.8);
+      if (weapon === 'daggers' && !main) this.held(g, p, hx, hy, weapon);
+    }
+    if (look.outfit === 'armor') for (const [sx] of arms) {
+      this.ball(g, sx, -17.2 + y, 3.4, 2.9, '#d5dcec');
+      this.flat(g, [[sx - 2.6, -16.6 + y], [sx + 2.6, -16.6 + y], [sx + 2, -15.6 + y], [sx - 2, -15.6 + y]], '#f2cf6a');
+      this.ball(g, sx - 1, -18.2 + y, 1.1, 0.8, '#fff', 0);
+    }
+    if (weapon === 'bulwark') { // the shield goes on the other arm
+      const x = p.side ? (p.back ? 4 : -4.5) : -out - 1.6;
+      g.save(); g.translate(x, -11 + y); this.shield(g); g.restore();
+    }
+  },
+
+  // A weapon resting in the hand.
+  held(g, p, x, y, type) {
+    const angles = { sword: 0.95, bulwark: 0.95, mace: 1, daggers: 1.25, spear: -1.5, staff: -1.55, bow: 0 };
+    g.save(); g.translate(x, y + 0.6);
+    let a = angles[type] ?? 1.9;
+    if (p.side) a = type === 'spear' || type === 'staff' ? -1.75 : type === 'bow' ? Math.PI : 0.55;
+    else if (x < 0) a = Math.PI - a;
+    g.rotate(a);
+    if (type === 'sword' || type === 'bulwark' || type === 'mace') g.scale(0.72, 0.85);
+    this.weapon(g, type); g.restore();
+  },
+
+  shield(g) {
+    this.shape(g, [[-4.6, -6], [0, -8, 4.6, -6], [4.6, 1, 0, 6.4], [-4.6, 1, -4.6, -6]], '#dbe2f0', 1.3);
+    this.flat(g, [[-3.2, -4.9], [0, -6.2, 3.2, -4.9], [3, 0.6, 0, 4.5], [-3, 0.6, -3.2, -4.9]], '#3f67b8');
+    this.flat(g, [[0, -5.6], [1.2, -1.4], [0, 3.4], [-1.2, -1.4]], '#f2cf6a');
+    this.flat(g, [[-3, -2], [0, -0.8], [3, -2], [0, -2.9]], '#f2cf6a');
+  },
+
+  // Weapons are held at (0,0) and point right.
+  weapon(g, type) {
+    const S = (pts, c, l = 0.9) => this.shape(g, pts, c, l), F = (pts, c) => this.flat(g, pts, c), B = (x, y, r, c, l = 0.8) => this.ball(g, x, y, r, r, c, l);
+    const grip = (from, to) => S([[from, -0.9], [to, -0.9], [to, 0.9], [from, 0.9]], '#6b4030', 0.7);
+    if (type === 'sword' || type === 'bulwark') {
+      grip(-4, 2); B(-4.6, 0, 1.2, '#f2cf6a');
+      S([[2.6, -2], [17, -1.7], [22, 0], [17, 1.7], [2.6, 2]], '#dfe8fb');
+      F([[3, 0], [21.4, 0], [17, 1.4], [3, 1.7]], '#9fb2d8'); F([[4, -0.35], [17, -0.3], [17, 0.3], [4, 0.35]], '#6fb8ff');
+      S([[1.4, -4], [3, -4], [3.4, 0], [3, 4], [1.4, 4]], '#f2cf6a', 0.7); B(2.4, 0, 0.9, '#e8405c', 0.5);
+    } else if (type === 'daggers') {
+      grip(-2.6, 1.4); S([[1.6, -1.6], [8, -1.2], [11.5, 0], [8, 1], [1.6, 1.6]], '#e4ecff'); F([[2, 0], [11, 0], [8, 0.9], [2, 1.3]], '#b79cf0');
+      S([[0.8, -2.6], [2, -2.6], [2, 2.6], [0.8, 2.6]], '#8a5cff', 0.6);
+    } else if (type === 'spear') {
+      S([[-13, -0.75], [19, -0.75], [19, 0.75], [-13, 0.75]], '#8a5a3c', 0.7);
+      S([[18.6, -2.6], [26, -0.6], [29, 0], [26, 0.6], [18.6, 2.6], [20.6, 0]], '#e4ecff'); F([[21, 0], [28, 0], [19.4, 2]], '#8fd8ff');
+      S([[16.4, -1.4], [18.6, -1.4], [18.6, 1.4], [16.4, 1.4]], '#3f6fd0', 0.6); F([[17, 1], [15, 4.6], [18.4, 1.6]], '#e8405c');
+    } else if (type === 'staff') {
+      S([[-9, -0.8], [15, -0.8], [15, 0.8], [-9, 0.8]], '#8a5a3c', 0.7);
+      g.strokeStyle = '#f2cf6a'; g.lineWidth = 1.3; g.beginPath(); g.arc(19, 0, 4.2, 0.75, 5.5); g.stroke();
+      B(19, 0, 2.6, '#8fd8ff'); B(18.2, -0.8, 0.9, '#fff', 0); F([[13.4, -1.8], [15.4, -1.8], [15.4, 1.8], [13.4, 1.8]], '#f2cf6a');
+      g.fillStyle = 'rgba(140,200,255,0.3)'; g.beginPath(); g.arc(19, 0, 5.6, 0, 6.29); g.fill();
+    } else if (type === 'mace') {
+      grip(-3, 4); S([[4, -0.8], [13, -0.8], [13, 0.8], [4, 0.8]], '#c9a45c', 0.7);
+      B(16, 0, 4, '#f2cf6a'); B(16, 0, 1.7, '#fff6cf', 0); for (const a of [0, 1.57, 3.14, 4.71]) B(16 + Math.cos(a) * 4.6, Math.sin(a) * 4.6, 1, '#fff3b0', 0.6);
+    } else if (type === 'bow') {
+      for (const [c, w] of [[this.INK, 2.8], ['#b9793f', 1.7]]) { g.strokeStyle = c; g.lineWidth = w; g.lineCap = 'round'; g.beginPath(); g.moveTo(-3, -12); g.quadraticCurveTo(7, -9, 3, -2); g.lineTo(3, 2); g.quadraticCurveTo(7, 9, -3, 12); g.stroke(); }
+      g.strokeStyle = '#eef3ff'; g.lineWidth = 0.45; g.beginPath(); g.moveTo(-3, -12); g.lineTo(-3, 12); g.stroke();
+      S([[2.2, -2.2], [4.6, -2.2], [4.6, 2.2], [2.2, 2.2]], '#3f8a5a', 0.6);
+    } else if (type === 'gauntlets') { B(9, 0, 3.6, '#c9d1e3', 1); F([[5.8, -2.8], [7.4, -3], [7.4, 3], [5.8, 2.8]], '#f2cf6a'); B(10, -1, 1, '#fff', 0); }
+    else B(9, 0, 2.2, '#f6c9a4', 0.8); // bare fist
+  },
+
+  // A larger anime-style face for the top-left corner and conversations.
+  portrait(look) {
+    const c = document.createElement('canvas');
+    c.width = c.height = 96;
+    const g = c.getContext('2d'), s = (col, a) => this.shade(col, a), ink = '#1b1420';
+    const shape = (fill, points, line = ink, w = 2) => {
+      g.beginPath(); g.moveTo(points[0][0], points[0][1]);
+      for (const p of points.slice(1)) p.length === 4 ? g.quadraticCurveTo(...p) : g.lineTo(...p);
+      g.closePath(); g.fillStyle = fill; g.fill();
+      if (line) { g.strokeStyle = line; g.lineWidth = w; g.lineJoin = 'round'; g.stroke(); }
     };
-    if (dir === 'down') {
-      eye(14); eye(28); r(s(look.skin, -0.3), 22, 29 + hy, 4, 1);
-      r('#f08a8a88', 11, 27 + hy, 4, 2); r('#f08a8a88', 33, 27 + hy, 4, 2);
-    } else if (side) { eye(left ? 11 : 31); r(s(look.skin, -0.3), left ? 12 : 33, 30 + hy, 3, 1); }
-
-    // accessories
-    if (look.accessory === 'scarf') {
-      r(ink, 12, 30 + hy, 24, 7); r(look.trim, 14, 31 + hy, 20, 4); r(s(look.trim, 0.25), 14, 31 + hy, 20, 1);
-      const tailX = side ? (left ? 32 : 8) : back ? 27 : 32;
-      r(ink, tailX - 1, 33 + hy, 10, 13 + step * 2); r(look.trim, tailX, 34 + hy, 8, 11 + step * 2); r(s(look.trim, -0.3), tailX + 4, 34 + hy, 4, 11 + step * 2);
+    const sky = g.createLinearGradient(0, 0, 0, 96);
+    sky.addColorStop(0, '#3b5ea8'); sky.addColorStop(1, '#172344');
+    g.fillStyle = sky; g.fillRect(0, 0, 96, 96);
+    const hair = look.hair, long = look.hairStyle === 'long' || look.hairStyle === 'ponytail';
+    if (long) shape(s(hair, -0.3), [[20, 30], [6, 90], [34, 80], [62, 80], [90, 90], [76, 30]]);
+    // shoulders and collar
+    const coat = look.outfit === 'adventurer' ? '#ece9f2' : look.shirt;
+    shape(coat, [[4, 96], [14, 76, 34, 68], [62, 68], [82, 76, 92, 96]]);
+    shape(look.shirt, [[34, 70], [48, 96], [62, 70]]);
+    if (look.accessory === 'scarf' || look.accessory === 'cape') shape(look.trim, [[24, 66], [48, 82, 72, 66], [76, 76], [48, 92, 20, 76]]);
+    // neck, face, ears
+    shape(s(look.skin, -0.18), [[39, 56], [39, 72], [57, 72], [57, 56]], null);
+    shape(look.skin, [[23, 40], [18, 38, 19, 46], [20, 55, 27, 52]]); shape(look.skin, [[73, 40], [78, 38, 77, 46], [76, 55, 69, 52]]);
+    shape(look.skin, [[24, 26], [72, 26], [73, 48, 66, 60], [56, 70, 48, 72], [40, 70, 30, 60], [23, 48, 24, 26]]);
+    // eyes, brows, nose, mouth
+    for (const [x, d] of [[34, -1], [62, 1]]) {
+      shape('#fff', [[x - 8, 44], [x, 39, x + 8, 44], [x + 6, 52], [x - 6, 52]], null);
+      g.fillStyle = look.eyes; g.beginPath(); g.ellipse(x, 47, 4.6, 6, 0, 0, 6.29); g.fill();
+      g.fillStyle = s(look.eyes, -0.6); g.beginPath(); g.ellipse(x, 48, 2.2, 3.4, 0, 0, 6.29); g.fill();
+      g.fillStyle = '#fff'; g.fillRect(x - 3, 42.5, 3, 3); g.fillRect(x + 1.5, 49, 1.5, 1.5);
+      g.strokeStyle = ink; g.lineWidth = 2.6; g.beginPath(); g.moveTo(x - 9, 43); g.quadraticCurveTo(x, 37, x + 9, 43); g.stroke();
+      g.strokeStyle = s(hair, -0.2); g.lineWidth = 2.2; g.beginPath(); g.moveTo(x - 8 * d, 34); g.lineTo(x + 8 * d, 32); g.stroke();
     }
-    if (look.accessory === 'headband') { r(look.trim, 9, 14 + hy, 30, 3); r(s(look.trim, 0.3), 9, 14 + hy, 30, 1); }
-    if (look.accessory === 'glasses' && !back) for (const x of side ? [left ? 10 : 30] : [13, 27]) {
-      r('#dfe8fa', x, 20 + hy, 8, 1); r('#dfe8fa', x, 27 + hy, 8, 1); r('#dfe8fa', x, 20 + hy, 1, 8); r('#dfe8fa', x + 7, 20 + hy, 1, 8);
-    }
-    const cap = gear('gh');
-    if (cap) { oval(ink, 24, 9 + hy, 16, 8); oval(cap.color, 24, 9 + hy, 15, 7); r(s(cap.color, -0.35), 9, 12 + hy, 30, 3); r(s(cap.color, 0.3), 15, 5 + hy, 10, 2); }
-
-    // weapon
-    const weapon = gear('gw') && gear('gw').weapon;
-    if (weapon) {
-      const x = left ? 4 : 42, y = 22 + bob, steel = '#e6ecfa', wood = '#8a5a34';
-      const stick = (color, top, len) => { r(ink, x - 1, top - 1, 4, len + 2); r(color, x, top, 2, len); };
-      if (weapon === 'bow') { for (let i = 0; i <= 26; i += 2) r(wood, x + (left ? -1 : 1) * Math.round(Math.sin(i / 26 * 3.14) * 4), y + i, 2, 2); r('#eee', x, y, 1, 26); }
-      else if (weapon === 'staff') { stick(wood, y, 32); oval('#b98cff66', x + 1, y - 3, 6, 6); oval('#e0c4ff', x + 1, y - 3, 3, 3); }
-      else if (weapon === 'spear') { stick(wood, y - 6, 38); r(steel, x - 1, y - 12, 4, 8); r(steel, x, y - 15, 2, 4); r('#c0353b', x - 1, y - 4, 4, 3); }
-      else if (weapon === 'daggers') { stick(steel, y + 14, 12); r(ink, 46 - x, y + 13, 4, 14); r(steel, 47 - x, y + 14, 2, 12); }
-      else if (weapon === 'mace') { stick(wood, y + 8, 22); oval(ink, x + 1, y + 6, 5, 5); oval('#f2cf6a', x + 1, y + 6, 4, 4); }
-      else { stick(steel, y - 4, 28); r('#fff', x, y - 4, 1, 26); r(ink, x - 4, y + 23, 10, 4); r('#f2cf6a', x - 3, y + 24, 8, 2); r(wood, x, y + 26, 2, 6); }
-      if (weapon === 'bulwark') { const sx = left ? 32 : 2; r(ink, sx, 33 + bob, 14, 18); oval(ink, sx + 7, 50 + bob, 7, 5); r('#4a6fc0', sx + 2, 35 + bob, 10, 15); oval('#4a6fc0', sx + 7, 49 + bob, 5, 4); r('#f2cf6a', sx + 6, 36 + bob, 2, 15); r('#f2cf6a', sx + 3, 40 + bob, 8, 2); }
-    }
+    g.strokeStyle = s(look.skin, -0.35); g.lineWidth = 1.5;
+    g.beginPath(); g.moveTo(49, 54); g.lineTo(47, 57); g.stroke(); g.beginPath(); g.moveTo(43, 63); g.quadraticCurveTo(48, 65, 53, 63); g.stroke();
+    // hair over the face
+    if (look.hairStyle === 'shaved') shape(s(hair, 0.1), [[23, 34], [22, 8, 48, 10], [74, 8, 73, 34], [48, 18, 23, 34]]);
+    else if (look.hairStyle === 'spiky')
+      shape(hair, [[18, 52], [19, 38], [8, 36], [19, 28], [10, 16], [27, 18], [28, 3], [41, 12], [52, 0], [58, 11], [74, 4], [72, 18], [89, 18], [79, 29], [90, 40], [78, 39], [78, 52], [70, 34], [66, 45], [60, 27], [52, 42], [46, 25], [36, 44], [34, 29], [25, 43]]);
+    else shape(hair, [[18, long ? 62 : 48], [14, 8, 48, 8], [82, 8, 78, long ? 62 : 48], [69, 30], [62, 38], [56, 24], [42, 36], [38, 26], [27, 40]]);
+    if (look.hairStyle !== 'shaved') { g.strokeStyle = s(hair, 0.4); g.lineWidth = 2; g.beginPath(); g.moveTo(30, 18); g.quadraticCurveTo(46, 9, 66, 17); g.stroke(); }
+    if (look.accessory === 'hood') shape(look.trim, [[12, 70], [6, 26, 30, 6], [48, -4, 66, 6], [90, 26, 84, 70], [72, 66], [78, 30, 48, 20], [18, 30, 24, 66]]);
+    if (look.accessory === 'headband') shape(look.trim, [[21, 28], [48, 22, 75, 28], [75, 33], [48, 27, 21, 33]]);
+    if (look.accessory === 'glasses') { g.strokeStyle = '#dfe8fa'; g.lineWidth = 1.8; g.strokeRect(24, 40, 20, 14); g.strokeRect(52, 40, 20, 14); g.beginPath(); g.moveTo(44, 45); g.lineTo(52, 45); g.stroke(); }
     return c;
   }
 };
