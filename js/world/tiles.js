@@ -27,7 +27,8 @@ Aether.art = {
 
 Aether.tiles = {
   BASE: { grass: '#63ae48', flower: '#63ae48', path: '#d2b27c', cobble: '#a98f73', water: '#2f86cf', sand: '#e8d399',
-    rock: '#8c8478', cave: '#4a4452', ruin: '#7d8a76', snow: '#dfe8ee', plank: '#9a6c43' },
+    rock: '#8c8478', cave: '#4a4452', ruin: '#7d8a76', snow: '#dfe8ee', plank: '#9a6c43',
+    ash: '#5a504e', mud: '#6e6248', moss: '#4a6a4c', brick: '#8a8478', lava: '#d8481c', swamp: '#4a6a3c' },
 
   ground(g, type, tx, ty, px, py) {
     const { rect, noise } = Aether.art;
@@ -58,8 +59,15 @@ Aether.tiles = {
       }
     } else if (type === 'plank') {
       for (let y = 0; y < 16; y += 4) { rect(g, '#6f4a2c', px, py + y, 16, 0.5); rect(g, '#b98a5c', px, py + y + 0.5, 16, 0.5); }
+    } else if (type === 'lava') {
+      for (let i = 0; i < 5; i++) rect(g, ['#ff8b2c', '#ffd34d', '#9c2a10'][i % 3], px + r(i) * 11, py + r(i + 7) * 14, 2 + r(i + 3) * 4, 1);
+    } else if (type === 'swamp') {
+      for (let i = 0; i < 5; i++) rect(g, ['#3a5430', '#6a8c4a', '#2c4230'][i % 3], px + r(i) * 11, py + r(i + 7) * 14, 2 + r(i + 3) * 4, 1);
+      if (r(60) > 0.8) { rect(g, '#8cbc5a', px + 4, py + 6, 6, 3); rect(g, '#4a6a3c', px + 7, py + 6, 1, 2); }
+    } else if (type === 'brick') {
+      for (let y = 0; y < 16; y += 8) { rect(g, '#5e5a52', px, py + y, 16, 0.5); rect(g, '#aaa498', px, py + y + 0.5, 16, 0.5); rect(g, '#5e5a52', px + (y ? 4 : 12), py + y, 0.5, 8); }
     } else {
-      const speck = { path: ['#bd9a64', '#e3c795'], sand: ['#d6bc7c', '#f5e6b8'], rock: ['#736b60', '#a39b8e'],
+      const speck = { ash: ['#48403e', '#786a66'], mud: ['#5a4e38', '#8a7c5a'], moss: ['#3c5a40', '#6a8c5c'], path: ['#bd9a64', '#e3c795'], sand: ['#d6bc7c', '#f5e6b8'], rock: ['#736b60', '#a39b8e'],
         cave: ['#38323f', '#5e5768'], ruin: ['#66745f', '#9aa88f'], snow: ['#c6d4de', '#fff'] }[type];
       for (let i = 0; i < 12; i++) rect(g, speck[i % 2], px + r(i) * 14, py + r(i + 30) * 15, i % 3 ? 1 : 2, 0.5);
       if (type === 'ruin' && r(50) > 0.7) { rect(g, '#4f5c49', px, py, 16, 0.5); rect(g, '#4f5c49', px, py, 0.5, 16); }
@@ -233,25 +241,30 @@ Aether.tiles = {
   },
 
   // w and h in tiles. sign: '', 'sword', 'potion', 'bed', 'anvil', 'star'
-  house(roof, dark, lightRoof, sign = '', w = 5) {
+  house(roof, dark, lightRoof, sign = '', w = 5, style = {}) {
     const W = w * 16;
     return this.make(W, 84, (g, rect, oval) => {
       rect(g, '#0003', 3, 78, W - 2, 5);
-      rect(g, '#33201a', 3, 40, W - 6, 41); rect(g, '#f2e3bd', 5, 42, W - 10, 37); rect(g, '#dcc797', 5, 42, W - 10, 4);
-      for (let x = 5; x <= W - 7; x += (W - 12) / 4) rect(g, '#7a4a2c', x, 42, 2, 31);
-      rect(g, '#7a4a2c', 5, 52, W - 10, 1.5);
+      rect(g, '#33201a', 3, 40, W - 6, 41); rect(g, style.wall || '#f2e3bd', 5, 42, W - 10, 37); rect(g, '#0002', 5, 42, W - 10, 4);
+      for (let x = 5; x <= W - 7; x += (W - 12) / 4) rect(g, style.beam || '#7a4a2c', x, 42, 2, 31);
+      rect(g, style.beam || '#7a4a2c', 5, 52, W - 10, 1.5);
       for (let y = 71; y < 79; y += 4) for (let x = 5 + (y % 8 ? 0 : 3); x < W - 8; x += 7) { rect(g, '#8d857c', x, y, 6.5, 3.5); rect(g, '#b9b1a6', x, y, 6.5, 1); }
-      for (let y = 0; y < 40; y += 1) {                                  // tiled roof
+      if (style.top === 'flat') { // desert houses: a flat roof with a parapet and awning
+        rect(g, '#33201a', 2, 22, W - 4, 24); rect(g, style.wall, 4, 24, W - 8, 20); rect(g, '#0002', 4, 36, W - 8, 8);
+        for (let x = 4; x < W - 8; x += 9) rect(g, style.wall, x, 18, 5, 6);
+        for (let x = 6; x < W - 10; x += 6) rect(g, x % 12 ? roof : '#f4efe2', x, 38, 6, 6);
+      } else for (let y = 0; y < 40; y += 1) {                                  // tiled roof
         const inset = Math.max(0, 15 - y * 0.75), width = W - inset * 2;
         rect(g, '#24151a', inset - 1, y + 6, width + 2, 1);
         rect(g, roof, inset, y + 6, width, 1);
       }
-      for (let row = 0; row < 7; row++) for (let x = (row % 2) * 3; x < W - 4; x += 6) {
+      if (style.top !== 'flat') for (let row = 0; row < 7; row++) for (let x = (row % 2) * 3; x < W - 4; x += 6) {
         const y = 10 + row * 5, inset = Math.max(0, 15 - (y - 6) * 0.75);
         if (x < inset || x + 5 > W - inset) continue;
         rect(g, lightRoof, x + 1, y, 4, 1); rect(g, dark, x, y + 3, 6, 1); rect(g, dark, x, y, 0.5, 3); rect(g, dark, x + 2, y + 4, 2, 0.5);
       }
-      rect(g, '#24151a', 14, 3, W - 28, 5); rect(g, '#e2c56a', 15, 4, W - 30, 2); rect(g, '#fff0b0', 15, 4, W - 30, 0.5);
+      if (style.top !== 'flat') { rect(g, '#24151a', 14, 3, W - 28, 5); rect(g, '#e2c56a', 15, 4, W - 30, 2); rect(g, '#fff0b0', 15, 4, W - 30, 0.5); }
+      if (style.top === 'snow') { rect(g, '#f4faff', 13, 2, W - 26, 9); for (let x = 2; x < W - 4; x += 5) oval(g, '#e4f0fa', x + 2, 45, 3, 2 + (x % 3)); }
       rect(g, '#24151a', 0, 45, W, 5); rect(g, dark, 1, 46, W - 2, 3); rect(g, lightRoof, 1, 46, W - 2, 0.5);
       const mid = W / 2;                                                 // door
       oval(g, '#3a2014', mid, 60, 10, 7); rect(g, '#3a2014', mid - 10, 60, 20, 20);
@@ -271,6 +284,15 @@ Aether.tiles = {
       else if (sign === 'potion') { oval(g, '#e8eefc', mid, y + 2, 7, 6.5); oval(g, '#e24d7a', mid, y + 3, 5.5, 4.5); rect(g, '#e8eefc', mid - 2.5, y - 9, 5, 6); rect(g, '#7a4a2c', mid - 2, y - 10, 4, 2.5); }
       else if (sign === 'bed') { rect(g, '#e8eefc', mid - 9, y, 18, 5); rect(g, '#5a86d8', mid - 3, y - 1, 12, 6); rect(g, '#f6d365', mid - 10, y - 5, 2, 13); rect(g, '#f6d365', mid + 8, y, 2, 8); }
       else if (sign === 'anvil') { rect(g, '#c6ccd8', mid - 9, y - 4, 16, 5); rect(g, '#c6ccd8', mid + 7, y - 4, 3, 2); rect(g, '#8b93a3', mid - 3, y + 1, 6, 4); rect(g, '#c6ccd8', mid - 7, y + 5, 14, 3); }
+      else if (sign === 'armor') { rect(g, '#d5dae4', mid - 7, y - 7, 14, 11); oval(g, '#d5dae4', mid, y + 4, 7, 5); rect(g, '#8b93a3', mid - 1, y - 6, 2, 13); }
+      else if (sign === 'bag') { oval(g, '#e8c58a', mid, y + 2, 8, 7); rect(g, '#e8c58a', mid - 3, y - 8, 6, 5); rect(g, '#7a4a2c', mid - 4, y - 5, 8, 2); }
+      else if (sign === 'mug') { rect(g, '#f2cf6a', mid - 7, y - 4, 11, 12); rect(g, '#fff', mid - 7, y - 7, 11, 4); rect(g, '#e8e4da', mid + 4, y - 1, 4, 2); rect(g, '#e8e4da', mid + 6, y - 1, 2, 7); rect(g, '#e8e4da', mid + 4, y + 4, 4, 2); }
+      else if (sign === 'coin') { oval(g, '#a87818', mid, y, 8, 8); oval(g, '#ffd34d', mid, y, 6.5, 6.5); rect(g, '#a87818', mid - 1, y - 4, 2, 8); }
+      else if (sign === 'book') { rect(g, '#5a86d8', mid - 9, y - 6, 9, 12); rect(g, '#c0353b', mid, y - 6, 9, 12); rect(g, '#f4efe2', mid - 7, y - 4, 14, 1); rect(g, '#f4efe2', mid - 7, y - 1, 14, 1); }
+      else if (sign === 'temple') { for (const x of [-7, -1, 5]) rect(g, '#f4efe2', mid + x, y - 3, 2.5, 10); rect(g, '#f4efe2', mid - 9, y + 7, 18, 2); for (let i = 0; i < 6; i++) rect(g, '#f4efe2', mid - 9 + i * 1.5, y - 4 - i, 18 - i * 3, 1); }
+      else if (sign === 'arena') { for (let i = 0; i < 13; i++) { rect(g, '#eef3ff', mid - 6 + i, y + 6 - i, 2, 2); rect(g, '#eef3ff', mid + 5 - i, y + 6 - i, 2, 2); } }
+      else if (sign === 'gavel') { rect(g, '#f2cf6a', mid - 8, y - 6, 10, 6); rect(g, '#b07a46', mid - 8, y - 6, 2, 6); for (let i = 0; i < 9; i++) rect(g, '#e8e4da', mid - 2 + i, y - 1 + i, 2.5, 2); rect(g, '#f4efe2', mid - 9, y + 7, 9, 2); }
+      else if (sign === 'crown') { rect(g, '#ffd34d', mid - 9, y + 1, 18, 6); for (const x of [-9, -2, 5]) { rect(g, '#ffd34d', mid + x, y - 5, 4, 7); rect(g, '#63e0ee', mid + x + 1, y - 7, 2, 2); } }
       else { rect(g, '#2f4f9e', mid - 9, y - 8, 18, 13); oval(g, '#2f4f9e', mid, y + 5, 9, 5); rect(g, '#f6d365', mid - 1.5, y - 7, 3, 15); rect(g, '#f6d365', mid - 7, y - 2.5, 14, 3); oval(g, '#fff0b0', mid, y - 1, 3, 3); }
     });
   }

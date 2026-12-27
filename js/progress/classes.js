@@ -20,4 +20,15 @@
     ['shieldbash', 'taunt', 'shieldwall'], look('armor', '#e8e4da', 'cape', '#c0353b', '#3d3a52'));
   add('fighter', 'Fighter', 'gauntlets', 'Fists. Close combos and speed.', { atk: 4, agi: 3, tec: 2 },
     ['ironfist', 'risinguppercut', 'combatrush'], look('vest', '#c0353b', 'headband', '#d29b35', '#6e4f35'));
+
+  // more: [skill learned at Lv 8 with a skill point, skill from the class quest]
+  const extra = (id, more, name, desc, stats) => { C[id].more = more; C[id].passive = { name, desc, stats, level: 6 }; };
+  extra('warrior', ['cleave', 'warcry'], 'Iron Will', 'Attack +3, Defense +5', { atk: 3, def: 5 });
+  extra('archer', ['fanshot', 'skyvolley'], 'Hawk Eye', 'Technique +6, Agility +2', { tec: 6, agi: 2 });
+  extra('mage', ['frostnova', 'starfall'], 'Deep Well', 'Max MP +30, magic attack +4', { mp: 30, matk: 4 });
+  extra('assassin', ['fanofknives', 'execution'], 'Killer Instinct', 'Technique +9', { tec: 9 });
+  extra('cleric', ['smite', 'sanctuary'], 'Faithful', 'Max MP +20, magic defense +5', { mp: 20, mdef: 5 });
+  extra('lancer', ['dragonleap', 'skypiercer'], 'Long Arm', 'Attack +5', { atk: 5 });
+  extra('guardian', ['groundslam', 'aegis'], 'Bastion', 'Max HP +60, Defense +4', { hp: 60, def: 4 });
+  extra('fighter', ['cyclonekick', 'hundredfists'], 'Flowing Body', 'Attack +3, Agility +3', { atk: 3, agi: 3 });
 })();

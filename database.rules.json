@@ -33,6 +33,15 @@
             ".validate": "newData.child('i').isNumber() && newData.child('d').isNumber() && newData.child('d').val() > 0 && newData.child('d').val() < 2000"
           }
         },
+        "pvp": {
+          "$target": {
+            ".read": "auth != null && auth.uid === $target",
+            "$id": {
+              ".write": "auth != null && ((!data.exists() && $map.matches(/^(greenfield|ruins|mountain|mines|coast|isle|highlands|frostfields|ashpath|enchanted|dunes|mirefen|plains|silverlake|thornroad)$/) && newData.child('by').val() === auth.uid && root.child('rooms/' + $map + '/players/' + auth.uid).exists() && root.child('rooms/' + $map + '/players/' + $target).exists()) || (!newData.exists() && auth.uid === $target))",
+              ".validate": "newData.child('d').isNumber() && newData.child('d').val() > 0 && newData.child('d').val() < 2000"
+            }
+          }
+        },
         "chat": {
           ".read": "auth != null && root.child('rooms/' + $map + '/players/' + auth.uid).exists()",
           "$id": {

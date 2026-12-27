@@ -14,7 +14,9 @@ Aether.multiplayer = {
   hostId: null,
   listeners: [],
 
-  isHost() { return !this.active || !this.hostId || this.hostId === this.id; },
+  // While online, only the named host runs the monsters. If multiplayer is off or
+  // broken, you run your own.
+  isHost() { return !this.active || this.broken || !this.connected || this.hostId === this.id; },
 
   join(userId, character, player) {
     this.onStatus = this.onStatus || (() => {});
@@ -27,6 +29,14 @@ Aether.multiplayer = {
     this.db = firebase.database();
     this.active = true;
     this.setStatus('Connecting...');
+    // A hidden tab stops running, so it must not stay in charge of the monsters.
+    this.db.ref('.info/serverTimeOffset').on('value', s => { this.clockOffset = s.val() || 0; });
+    if (!this.watchingVisibility) {
+      this.watchingVisibility = true;
+      document.addEventListener('visibilitychange', () => {
+        if (document.hidden) this.releaseHost(); else if (!this.hostId) this.claimHost();
+      });
+    }
     // Runs on first connect and again after every reconnect.
     this.db.ref('.info/connected').on('value', snap => {
       this.connected = snap.val() === true;
@@ -37,7 +47,7 @@ Aether.multiplayer = {
     });
     setTimeout(() => { if (this.active && !this.everConnected) this.fail(); }, 12000);
   },
-  fail(error) { if (error) console.warn(error); this.setStatus('Multiplayer unavailable'); },
+  fail(error) { if (error) console.warn(error); this.broken = true; this.setStatus('Multiplayer unavailable'); },
 
   watch(ref, event, handler) {
     ref.on(event, handler, e => this.fail(e));
@@ -55,6 +65,7 @@ Aether.multiplayer = {
 
   exitRoom() {
     for (const off of this.listeners.splice(0)) off();
+    this.stopHosting();
     this.others.clear();
     if (!this.room) return;
     for (const ref of [this.mine, this.myMove]) { ref.onDisconnect().cancel(); ref.remove().catch(() => {}); }
@@ -67,6 +78,7 @@ Aether.multiplayer = {
 
   async enterRoom(map) {
     for (const off of this.listeners.splice(0)) off();
+    this.stopHosting();
     this.others.clear(); this.pendingMoves = new Map(); this.lastSent = ''; this.lastMon = ''; this.hostId = null;
     const room = this.room = this.db.ref('rooms/' + map);
     this.mine = room.child('players/' + this.id);
@@ -80,6 +92,7 @@ Aether.multiplayer = {
     } catch (error) { return this.fail(error); }
     if (this.room !== room) return;
     this.everConnected = true;
+    this.broken = false;
     this.setStatus('Online');
 
     // If this account opens somewhere else, the newest one wins.
@@ -103,29 +116,56 @@ Aether.multiplayer = {
     this.watch(moves, 'child_changed', move);
 
     // Monsters: the first player in becomes host. If the host leaves, someone takes over.
-    const host = room.child('host');
-    this.watch(host, 'value', async snap => {
+    this.watch(room.child('host'), 'value', snap => {
       const value = snap.val();
-      if (!value) return host.transaction(current => current || this.id).catch(() => {});
-      const had = this.hostId;
       this.hostId = value;
-      if (value === this.id && had !== this.id) {
-        host.onDisconnect().remove();
-        room.child('mon').onDisconnect().remove();
-        this.lastMon = '';
-        const hits = room.child('hits');
-        this.watch(hits, 'child_added', s => {
-          const hit = s.val(), m = Aether.monsters.list[hit.i];
-          if (m && hit.d > 0 && hit.d < 2000) Aether.monsters.apply(m, hit.d);
-          s.ref.remove();
-        });
-      }
+      if (value === this.id && !document.hidden) this.startHosting(room);
+      else this.stopHosting();
+      if (value === this.id && document.hidden) this.releaseHost();
+      else if (!value) this.claimHost();
     });
     this.watch(room.child('mon'), 'value', s => { if (!this.isHost() && s.val()) Aether.monsters.unpack(s.val()); });
     Aether.social.watchRoom(room);
+    Aether.pvp.listen(room);
   },
 
-  sendHit(i, d) { if (this.room) this.room.child('hits').push({ i, d, by: this.id }).catch(() => {}); },
+  claimHost() {
+    if (!this.room || document.hidden) return;
+    this.room.child('host').transaction(current => current ? undefined : this.id).catch(() => {});
+  },
+
+  startHosting(room) {
+    if (this.hitsRef) return;
+    room.child('host').onDisconnect().remove();
+    room.child('mon').onDisconnect().remove();
+    this.lastMon = '';
+    this.hitsRef = room.child('hits');
+    this.hitsRef.on('child_added', s => {
+      const hit = s.val(), m = Aether.monsters.list[hit.i];
+      // Old hits left behind by an earlier visit are thrown away.
+      const age = hit.t ? Date.now() + (this.clockOffset || 0) - hit.t : 0;
+      if (m && hit.d > 0 && hit.d < 2000 && age < 8000) Aether.monsters.apply(m, hit.d);
+      s.ref.remove().catch(() => {});
+    }, e => this.fail(e));
+  },
+
+  stopHosting() {
+    if (this.hitsRef) this.hitsRef.off('child_added');
+    this.hitsRef = null;
+  },
+
+  releaseHost() {
+    if (!this.room || this.hostId !== this.id) return;
+    this.stopHosting();
+    this.room.child('host').onDisconnect().cancel();
+    this.room.child('mon').onDisconnect().cancel();
+    this.room.child('host').remove().catch(() => {});
+  },
+
+  // The rules only accept damage below 2000, so a huge hit is capped, not lost.
+  sendHit(i, d) {
+    if (this.room) this.room.child('hits').push({ i, d: Math.min(1999, d), by: this.id, t: firebase.database.ServerValue.TIMESTAMP }).catch(e => console.warn(e));
+  },
 
   updateLook(look) {
     if (!this.active) return;

@@ -4,6 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
 <title>Aetherion</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Cinzel:wght@700;900&display=swap">
 <link rel="stylesheet" href="css/style.css">
 </head>
 <body>
@@ -20,11 +21,25 @@
   </div>
   <span id="net-status"></span>
 </div>
-<div id="map-box"><div id="map-name">Linden Village</div><canvas id="minimap" width="192" height="141"></canvas></div>
+<div id="map-box"><div id="map-name">Linden Village</div><div id="clock"></div><canvas id="minimap" width="192" height="141"></canvas></div>
 <button id="menu-btn" type="button">Menu</button>
 
 <section id="screen-loading" class="screen">
   <div class="panel"><div class="logo"><b>AETHERION</b><small>EXPLORE ✦ FIGHT ✦ GROW</small></div><p id="loading-text">Loading...</p><button type="button" id="retry-btn" hidden>Try again</button></div>
+</section>
+<section id="screen-title" class="screen" hidden>
+  <div class="title-logo"><i></i><b>AETHERION</b><small>FANTASY ACTION MMORPG</small></div>
+  <div class="panel title-menu">
+    <div id="title-main" class="col-plain">
+      <button type="button" id="title-play" class="gold-btn">Play</button>
+      <button type="button" id="title-char">Character</button>
+      <button type="button" id="title-settings">Settings</button>
+      <button type="button" id="title-logout" hidden>Log out</button>
+    </div>
+    <div id="title-card" hidden></div>
+    <div id="title-options" hidden></div>
+    <p id="title-note"></p>
+  </div>
 </section>
 <section id="screen-auth" class="screen" hidden>
   <form id="auth-form" class="panel">
@@ -39,6 +54,7 @@
     <p id="setup-note" hidden>Online accounts are not set up yet. Guest characters stay on this device only.</p>
     <button type="button" id="guest-btn">Play as guest</button>
     <p id="auth-msg" role="status"></p>
+    <button type="button" id="auth-back" class="link">Back to title</button>
   </form>
 </section>
 <section id="screen-class" class="screen" hidden>
@@ -50,20 +66,23 @@
   </div>
 </section>
 <section id="screen-create" class="screen" hidden>
-  <form id="create-form" class="panel wide">
-    <div class="preview-side">
-      <h1>New adventurer</h1>
-      <canvas id="preview" width="160" height="208"></canvas>
+  <form id="create-form" class="panel creation">
+    <header><button type="button" id="back-btn">Back</button><h1>Character creation</h1><span></span></header>
+    <div class="col"><h2>Select class</h2><div id="create-classes" class="class-grid"></div><div id="create-class-info" class="detail"></div></div>
+    <div class="col preview-side">
+      <div class="stage"><canvas id="preview" width="160" height="208"></canvas></div>
       <div class="row"><button type="button" id="turn-btn">Turn</button><button type="button" id="random-btn">Random</button></div>
-      <label for="char-name">Character name</label><input id="char-name" maxlength="16" autocomplete="off">
+      <input id="char-name" maxlength="16" autocomplete="off" placeholder="Character name" aria-label="Character name">
       <p id="create-msg" role="status"></p>
-      <button type="submit">Enter Aetheria</button>
-      <button type="button" id="back-btn" class="link">Back</button>
+      <button type="submit" id="create-btn" class="gold-btn">Create character</button>
     </div>
-    <div id="options"></div>
+    <div class="col"><h2>Appearance</h2><div id="options"></div></div>
+    <div id="confirm-box" hidden><div class="panel"><h1>Ready?</h1><p id="confirm-text"></p>
+      <button type="button" id="confirm-yes" class="gold-btn">Enter Aetheria</button><button type="button" id="confirm-no">Keep editing</button></div></div>
   </form>
 </section>
 <div id="hint"></div>
+<div id="weapon-tag"></div>
 <div id="tracker"></div>
 <div id="toast" role="status" hidden></div>
 <button id="talk-btn" type="button" hidden></button>
@@ -130,27 +149,38 @@
 <script src="js/engine/input.js"></script>
 <script src="js/engine/touch.js"></script>
 <script src="js/engine/camera.js"></script>
+<script src="js/audio/audio.js"></script>
 <script src="js/world/tiles.js"></script>
 <script src="js/world/map.js"></script>
+<script src="js/world/scenery.js"></script>
+<script src="js/world/sky.js"></script>
+<script src="js/combat/data.js"></script>
+<script src="js/progress/classes.js"></script>
 <script src="js/world/content.js"></script>
 <script src="js/world/talk.js"></script>
+<script src="js/world/realm.js"></script>
+<script src="js/world/interiors.js"></script>
+<script src="js/world/dungeons.js"></script>
 <script src="js/world/gathering.js"></script>
 <script src="js/world/practice.js"></script>
 <script src="js/entities/sprites.js"></script>
 <script src="js/entities/player.js"></script>
-<script src="js/combat/data.js"></script>
-<script src="js/progress/classes.js"></script>
 <script src="js/combat/combat.js"></script>
+<script src="js/combat/pvp.js"></script>
 <script src="js/monsters/data.js"></script>
+<script src="js/monsters/species.js"></script>
+<script src="js/monsters/bodies.js"></script>
 <script src="js/monsters/monsters.js"></script>
 <script src="js/progress/items.js"></script>
 <script src="js/progress/progress.js"></script>
 <script src="js/progress/quests.js"></script>
+<script src="js/progress/story.js"></script>
 <script src="js/progress/save.js"></script>
 <script src="js/ui/icons.js"></script>
 <script src="js/ui/title.js"></script>
 <script src="js/ui/panel.js"></script>
 <script src="js/ui/town.js"></script>
+<script src="js/ui/worldmap.js"></script>
 <script src="js/ui/dialogue.js"></script>
 <script src="js/ui/chat.js"></script>
 <script src="js/ui/controls.js"></script>

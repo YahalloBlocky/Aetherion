@@ -307,7 +307,7 @@ Aether.sprites = {
     const arms = p.side ? [[0.6, -0.8 + p.swing * 4.2, -9.4 + y - Math.abs(p.swing), true]]
       : [[-out, -out - 1.6, -9.6 + y - p.swing * 1.8, false], [out, out + 1.6, -9.6 + y + p.swing * 1.8, true]];
     for (const [sx, hx, hy, main] of arms) {
-      if (main && p.noArm) continue;
+      if (p.noArm === 'both' || (main && p.noArm)) continue;
       if (main && weapon && !mitts) this.held(g, p, hx, hy, weapon);
       this.limb(g, sx, -17 + y, hx, hy, 2.9 + p.wide * 0.4, col.sleeve);
       this.limb(g, sx + (hx - sx) * 0.72, -17 + y + (hy + 17 - y) * 0.72, hx, hy, 3, look.outfit === 'armor' ? '#dbe2f0' : look.trim);
@@ -328,13 +328,14 @@ Aether.sprites = {
 
   // A weapon resting in the hand.
   held(g, p, x, y, type) {
-    const angles = { sword: 0.95, bulwark: 0.95, mace: 1, daggers: 1.25, spear: -1.5, staff: -1.55, bow: 0 };
+    const angles = { greatsword: 0.95, axe: 1, crossbow: 0.35, spellbook: 0, sword: 0.95, bulwark: 0.95, mace: 1, daggers: 1.25, spear: -1.5, staff: -1.55, bow: 0 };
     g.save(); g.translate(x, y + 0.6);
     let a = angles[type] ?? 1.9;
     if (p.side) a = type === 'spear' || type === 'staff' ? -1.75 : type === 'bow' ? Math.PI : 0.55;
     else if (x < 0) a = Math.PI - a;
     g.rotate(a);
-    if (type === 'sword' || type === 'bulwark' || type === 'mace') g.scale(0.72, 0.85);
+    if (['sword', 'bulwark', 'mace', 'axe'].includes(type)) g.scale(0.72, 0.85);
+    if (type === 'greatsword') g.scale(0.62, 0.9);
     this.weapon(g, type); g.restore();
   },
 
@@ -354,6 +355,23 @@ Aether.sprites = {
       S([[2.6, -2], [17, -1.7], [22, 0], [17, 1.7], [2.6, 2]], '#dfe8fb');
       F([[3, 0], [21.4, 0], [17, 1.4], [3, 1.7]], '#9fb2d8'); F([[4, -0.35], [17, -0.3], [17, 0.3], [4, 0.35]], '#6fb8ff');
       S([[1.4, -4], [3, -4], [3.4, 0], [3, 4], [1.4, 4]], '#f2cf6a', 0.7); B(2.4, 0, 0.9, '#e8405c', 0.5);
+    } else if (type === 'greatsword') {
+      grip(-6, 2); B(-6.8, 0, 1.5, '#f2cf6a');
+      S([[3, -3.4], [23, -3], [30, 0], [23, 3], [3, 3.4]], '#c9d3ea'); F([[4, 0], [29, 0], [23, 2.5], [4, 2.9]], '#8796bd'); F([[5, -0.8], [22, -0.7], [22, 0.7], [5, 0.8]], '#ff8f6b');
+      S([[1.4, -6], [3.6, -6], [4.2, 0], [3.6, 6], [1.4, 6]], '#f2cf6a', 0.7); B(2.7, 0, 1.1, '#3f6fd0', 0.5);
+    } else if (type === 'axe') {
+      S([[-4, -0.9], [17, -0.9], [17, 0.9], [-4, 0.9]], '#8a5a3c', 0.7); grip(-4, 2);
+      S([[11, -1], [10, -8], [15, -6], [20, -8], [21, -3], [19, 0], [17, -1]], '#c9d3ea'); F([[11.5, -6.8], [15, -5], [19.6, -6.8], [15, -3.5]], '#eef3ff');
+      S([[13, 0.8], [17, 0.8], [16, 4.5], [14, 4.5]], '#9aa6c4', 0.7); B(15, 0, 1.2, '#f2cf6a', 0.5);
+    } else if (type === 'crossbow') {
+      S([[-4, -1.4], [12, -1.2], [12, 1.2], [-4, 1.8]], '#8a5a3c', 0.8);
+      for (const [c, w] of [[this.INK, 2.8], ['#b9793f', 1.6]]) { g.strokeStyle = c; g.lineWidth = w; g.lineCap = 'round'; g.beginPath(); g.moveTo(5, -9); g.quadraticCurveTo(14, -3, 11, 0); g.quadraticCurveTo(14, 3, 5, 9); g.stroke(); }
+      g.strokeStyle = '#eef3ff'; g.lineWidth = 0.45; g.beginPath(); g.moveTo(5, -9); g.lineTo(2, 0); g.lineTo(5, 9); g.stroke();
+      F([[2, -0.4], [14, -0.4], [14, 0.4], [2, 0.4]], '#f2cf6a'); S([[13, -1.6], [16.5, 0], [13, 1.6]], '#e6ecfa', 0.5);
+    } else if (type === 'spellbook') {
+      S([[0, -6], [9, -5], [9, 6], [0, 5]], '#3f4fa8', 1); F([[1.2, -4.6], [7.8, -3.9], [7.8, 4.6], [1.2, 3.9]], '#f2ead2');
+      F([[1.2, -4.6], [3, -4.4], [3, 4.1], [1.2, 3.9]], '#3f4fa8'); B(5.6, 0.2, 1.7, '#8fe3ff', 0.5);
+      g.fillStyle = 'rgba(140,220,255,0.3)'; g.beginPath(); g.arc(5, 0, 8, 0, 6.29); g.fill();
     } else if (type === 'daggers') {
       grip(-2.6, 1.4); S([[1.6, -1.6], [8, -1.2], [11.5, 0], [8, 1], [1.6, 1.6]], '#e4ecff'); F([[2, 0], [11, 0], [8, 0.9], [2, 1.3]], '#b79cf0');
       S([[0.8, -2.6], [2, -2.6], [2, 2.6], [0.8, 2.6]], '#8a5cff', 0.6);

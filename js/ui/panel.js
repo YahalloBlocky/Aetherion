@@ -1,6 +1,7 @@
 // Status, Inventory, Equipment and Skills screens.
 Aether.panel = {
   tab: 'status', filter: 'all', selected: null,
+  SORTS: ['Type', 'Rarity', 'Name'], sortBy: 'Type', discarding: null,
   FILTERS: { all: 'All', weapon: 'Weapons', armor: 'Armor', accessory: 'Accessories', consumable: 'Consumables', material: 'Materials', quest: 'Quest Items' },
 
   init() {
@@ -18,8 +19,18 @@ Aether.panel = {
         select: () => { this.selected = arg; },
         equip: () => P.equipItem(arg), unequip: () => P.unequip(arg),
         use: () => P.use(arg), sell: () => P.sell(arg),
+        questtab: () => { this.questTab = arg; },
+        track: () => { Aether.settings.data.track = arg; Aether.settings.store(); },
+        sort: () => { this.sortBy = this.SORTS[(this.SORTS.indexOf(this.sortBy) + 1) % this.SORTS.length]; },
+        discard: () => { // two taps, so nothing is lost by accident
+          if (this.discarding !== arg) this.discarding = arg;
+          else { this.discarding = null; delete P.data.bag[arg]; P.changed(true); }
+        },
         stat: () => P.spendStat(arg), skill: () => P.upgradeSkill(arg),
+        learn: () => P.learn(arg), passive: () => P.learnPassive(),
+        slot: () => { const [n, id] = arg.split(':'); P.setSlot(+n, id); },
         values: () => { this.values = !this.values; try { localStorage.setItem('aetherion.values', this.values ? '1' : '0'); } catch { /* fine */ } },
+        deposit: () => P.deposit(arg), withdraw: () => P.withdraw(arg),
         buy: () => P.buy(arg), craft: () => P.craft(arg), rest: () => P.rest(Aether.multiplayer.map),
         accept: () => J.accept(arg), finish: () => J.finish(arg),
         invite: () => S.invite(arg), friend: () => S.addFriend(arg), unfriend: () => S.removeFriend(arg),
@@ -51,12 +62,21 @@ Aether.panel = {
   TABS: { status: 'Status', inventory: 'Inventory', equipment: 'Equipment', skills: 'Skills', quests: 'Quests', map: 'Map', bestiary: 'Bestiary', social: 'Social', settings: 'Settings' },
 
   render() {
-    const tabs = this.tab === 'npc' ? [] : Object.keys(this.TABS);
+    const tabs = this.tab === 'npc' || this.tab === 'bank' ? [] : Object.keys(this.TABS);
     document.getElementById('panel-tabs').innerHTML = tabs.map(t =>
-      this.button('tab', t, this.TABS[t], t === this.tab ? 'class="on"' : '')).join('');
+      this.button('tab', t, `<img src="${Aether.icons.menu(t)}" alt="">` + this.TABS[t], t === this.tab ? 'class="on"' : '')).join('');
     this.body.innerHTML = this[this.tab]();
     const bar = document.getElementById('panel-tabs'), on = bar.querySelector('.on');
     if (on) bar.scrollLeft = Math.max(0, on.offsetLeft - bar.clientWidth / 2);
+  },
+
+  bank() {
+    const d = Aether.progress.data;
+    const rows = (from, act, label) => Object.entries(from).filter(([id, n]) => n && Aether.items[id].type !== 'quest').map(([id, n]) => { const i = Aether.items[id];
+      return `<div class="row-line"><img class="icon" src="${Aether.icons.item(id)}" alt="" style="border-color:${Aether.RARITY[i.rarity]}"><b style="color:${Aether.RARITY[i.rarity]}">${i.name}<small>x${n}</small></b>${this.button(act, id, label)}</div>`; }).join('') || '<p>Nothing here.</p>';
+    return `<div class="chips">${this.button('chat', '', '&lsaquo; Back to ' + this.who.name)}</div>
+      <p><b>In your vault</b></p><div class="grid2">${rows(d.bank, 'withdraw', 'Take')}</div>
+      <p><b>In your bag</b></p><div class="grid2">${rows(d.bag, 'deposit', 'Store')}</div>`;
   },
 
   status() {
@@ -65,7 +85,7 @@ Aether.panel = {
     return `<p><b>Lv ${P.level} ${P.className()}</b> · EXP ${d.exp}/${P.expNeeded()} · Gold ${d.gold}</p>
       <p>${P.weaponName()} mastery ${P.masteryLevel()} (+${P.masteryLevel(type) - 1}% damage) · Stat points: <b>${d.statPoints}</b>${d.mark ? ' · <span class="down">Voidmark curse</span>' : ''}</p>
       <div class="chips">${this.button('values', '', show ? 'Hide values' : 'Show values', show ? 'class="on"' : '')}</div>
-      <div class="grid2">${P.STATS.map(k => `<div class="row-line"><b>${P.NAMES[k]} · Lv ${1 + (d.points[k] || 0)}<small>${show ? 'Value ' + s[k] + ' · ' : ''}${P.HELP[k]}</small></b>
+      <div class="grid2">${P.STATS.map(k => `<div class="row-line"><img class="stat" src="${Aether.icons.stat(k)}" alt=""><b>${P.NAMES[k]} · Lv ${1 + (d.points[k] || 0)}<small>${show ? 'Value ' + s[k] + ' · ' : ''}${P.HELP[k]}</small></b>
         ${this.button('stat', k, '+', d.statPoints ? '' : 'disabled')}</div>`).join('')}</div>
       ${show ? `<p>From level and gear: ATK ${s.atk} · DEF ${s.def} · MATK ${s.matk} · MDEF ${s.mdef}</p>` : ''}`;
   },
@@ -75,7 +95,11 @@ Aether.panel = {
     const group = item => ['head', 'chest', 'legs', 'feet'].includes(item.type) ? 'armor' : item.type;
     const ids = Object.keys(P.data.bag).filter(id => this.filter === 'all' || group(Aether.items[id]) === this.filter);
     if (!ids.includes(this.selected)) this.selected = null;
-    let html = `<div class="chips">${Object.entries(this.FILTERS).map(([k, v]) => this.button('filter', k, v, k === this.filter ? 'class="on"' : '')).join('')}</div>`;
+    if (this.discarding !== this.selected) this.discarding = null;
+    const rank = Object.keys(Aether.RARITY);
+    ids.sort((a, b) => { const x = Aether.items[a], y = Aether.items[b];
+      return (this.sortBy === 'Rarity' ? rank.indexOf(y.rarity) - rank.indexOf(x.rarity) : this.sortBy === 'Type' ? x.type.localeCompare(y.type) : 0) || x.name.localeCompare(y.name); });
+    let html = `<div class="chips">${Object.entries(this.FILTERS).map(([k, v]) => this.button('filter', k, v, k === this.filter ? 'class="on"' : '')).join('')}${this.button('sort', '', 'Sort: ' + this.sortBy)}</div>`;
     const slots = ids.map(id => { const i = Aether.items[id];
       return this.button('select', id, `<img src="${Aether.icons.item(id)}" alt="${i.name}">${P.data.bag[id] > 1 ? `<small>${P.data.bag[id]}</small>` : ''}`,
         `class="slot${id === this.selected ? ' on' : ''}" style="border-color:${Aether.RARITY[i.rarity]}" title="${i.name}"`); }).join('') +
@@ -100,6 +124,7 @@ Aether.panel = {
         ${P.SLOTS.includes(item.type) ? this.button('equip', item.id, 'Equip', P.level < (item.level || 1) ? 'disabled' : '') : ''}
         ${item.type === 'consumable' ? this.button('use', item.id, 'Use') : ''}
         ${item.type !== 'quest' ? this.button('sell', item.id, 'Sell for ' + item.price) : ''}
+        ${item.type !== 'quest' ? this.button('discard', item.id, this.discarding === item.id ? 'Tap again to throw away' : 'Discard', this.discarding === item.id ? 'class="danger"' : '') : ''}
       </div></div>`;
   },
 
@@ -145,16 +170,39 @@ Aether.panel = {
   },
 
   skills() {
-    const P = Aether.progress;
-    return `<p>Skill points: <b>${P.data.skillPoints}</b>. ${P.className()} skills, on buttons 1 to 3.</p>` +
-      Aether.skillSlots.map((id, n) => {
-        const s = Aether.skills[id], rank = P.data.skills[id], need = P.upgradeCost(id).level, up = 1 + 0.12 * (rank - 1);
-        const power = s.damage ? `Damage ${Math.round(s.damage * up)} · ` : s.heal ? `Heal ${Math.round(s.heal * up)} · ` : s.shield ? `Shield ${Math.round(s.shield * up)} · ` : '';
-        const ranks = s.damage || s.heal || s.shield;
-        return `<div class="detail"><b>${n + 1}. ${s.name}${ranks ? ` · rank ${rank}/5` : ''}</b><small>${s.desc}</small>
-          <span>${power}${s.mp} MP · ${s.cooldown}s cooldown</span>
-          ${!ranks ? '' : rank < 5 ? this.button('skill', id, `Upgrade: 12% stronger (1 point, Lv ${need})`, P.data.skillPoints && P.level >= need ? '' : 'disabled') : '<span>Max rank</span>'}</div>`;
-      }).join('') + '<p>Unlocking more skills is not built yet.</p>';
+    const P = Aether.progress, cls = Aether.classes[P.data.cls], slots = P.slots, now = P.weaponType();
+    const card = id => {
+      const s = Aether.skills[id], have = P.learned(id), rank = P.data.skills[id] || 1, at = slots.indexOf(id);
+      const up = s.weapon ? 1 : 1 + 0.12 * (rank - 1);
+      const power = s.damage ? `Damage ${Math.round(s.damage * up)}${s.hits ? ' x' + s.hits : ''} · ` : s.heal ? `Heal ${Math.round(s.heal * up)} · ` : s.shield ? `Shield ${Math.round(s.shield * up)} · ` : '';
+      let foot = '';
+      if (!have) foot = s.weapon ? `<span class="down">Locked: ${P.weaponName(s.weapon)} mastery ${s.mastery} (now ${P.masteryLevel(s.weapon)})</span>`
+        : s.quest ? `<span class="down">Locked: ${cls.name} trial from Bren (Lv 12)</span>`
+          : this.button('learn', id, `Learn (1 point, Lv ${s.learn})`, P.data.skillPoints && P.level >= s.learn ? '' : 'disabled');
+      else if (!P.usable(id)) foot = `<span class="down">Not usable with ${P.weaponName()}</span>`;
+      else {
+        foot = `<div class="chips put"><small>Button</small>${[0, 1, 2].map(n => this.button('slot', n + ':' + id, n + 1, at === n ? 'class="on"' : '')).join('')}`;
+        if (!s.weapon && (s.damage || s.heal || s.shield)) {
+          const need = P.upgradeCost(id).level;
+          foot += rank < 5 ? this.button('skill', id, `+12% (Lv ${need})`, P.data.skillPoints && P.level >= need ? '' : 'disabled') : '<small>Max rank</small>';
+        }
+        foot += '</div>';
+      }
+      return `<div class="detail skillcard${have ? '' : ' locked'}"><b style="color:${s.color}">${s.name}${have && !s.weapon && rank > 1 ? ' · rank ' + rank : ''}</b>
+        <small>${s.desc}</small><small>${power}${s.mp} MP · ${s.cooldown}s${s.weapon ? ' · ' + P.weaponName(s.weapon) + ' skill' : s.weapons ? ' · ' + s.weapons.map(w => Aether.WEAPON_NAMES[w]).join(' or ') : ' · any weapon'}</small>${foot}</div>`;
+    };
+    const passive = cls.passive;
+    const others = Object.keys(Aether.WEAPON_NAMES).filter(w => w !== now).map(w => {
+      const next = P.weaponSkills(w).map(id => Aether.skills[id]).map(k => `${k.name} (${k.mastery})`).join(', ');
+      return `<div class="row-line slim"><b>${P.weaponName(w)} · mastery ${P.masteryLevel(w)}<small>${next}</small></b></div>`;
+    }).join('');
+    return `<p>Skill points: <b>${P.data.skillPoints}</b> · Buttons: ${slots.map((id, n) => `${n + 1}. ${id ? Aether.skills[id].name : 'empty'}`).join(' · ')}</p>
+      <p><b>${P.weaponName()} skills</b> · mastery ${P.masteryLevel()}. Mastery grows when you hit monsters.</p>
+      <div class="cards">${P.weaponSkills().map(card).join('')}</div>
+      <p><b>${cls.name} skills</b></p><div class="cards">${P.classSkills().map(card).join('')}
+        <div class="detail skillcard${P.data.passive ? '' : ' locked'}"><b>${passive.name} (passive)</b><small>${passive.desc}. Always on, with any weapon.</small>
+          ${P.data.passive ? '<small class="up">Learned</small>' : this.button('passive', '', `Learn (1 point, Lv ${passive.level})`, P.data.skillPoints && P.level >= passive.level ? '' : 'disabled')}</div></div>
+      <p><b>Other weapons</b> · skill (mastery needed). Mastery 10 gives a permanent bonus while held.</p>${others}`;
   },
 
   settings() { return Aether.settings.html(); }

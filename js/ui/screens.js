@@ -14,7 +14,15 @@ Aether.screens = {
       this.$('pass-toggle').setAttribute('aria-pressed', show);
     };
     this.$('forgot-btn').onclick = () => this.forgot();
-    this.$('guest-btn').onclick = () => this.playGuest();
+    this.$('guest-btn').onclick = () => this.play();
+    this.$('guest-btn').hidden = true;
+    this.$('auth-back').onclick = () => this.showTitle();
+    this.$('title-play').onclick = () => this.play();
+    this.$('title-char').onclick = () => this.showCharacter();
+    this.$('title-settings').onclick = () => this.showOptions();
+    this.$('title-logout').onclick = () => this.logout();
+    this.$('confirm-yes').onclick = () => this.createCharacter();
+    this.$('confirm-no').onclick = () => { this.$('confirm-box').hidden = true; };
     this.$('create-form').onsubmit = e => { e.preventDefault(); this.submitCharacter(); };
     this.$('random-btn').onclick = () => this.randomise();
     this.$('turn-btn').onclick = () => {
@@ -22,14 +30,14 @@ Aether.screens = {
       this.previewDir = order[(order.indexOf(this.previewDir) + 1) % 4];
       this.drawPreview();
     };
-    this.$('back-btn').onclick = () => this.logout();
+    this.$('back-btn').onclick = () => this.showTitle();
     this.$('retry-btn').onclick = () => location.reload();
     this.buildOptions();
     this.start();
   },
 
   show(name) {
-    for (const s of ['loading', 'auth', 'class', 'create']) this.$('screen-' + s).hidden = s !== name;
+    for (const s of ['loading', 'title', 'auth', 'class', 'create']) this.$('screen-' + s).hidden = s !== name;
     document.body.classList.toggle('in-game', name === null);
   },
 
@@ -37,13 +45,7 @@ Aether.screens = {
   fail(message) { this.status(message); this.$('retry-btn').hidden = false; },
 
   async start() {
-    if (!Aether.firebase.isConfigured()) {
-      this.$('online-fields').hidden = true;
-      this.$('setup-note').hidden = false;
-      this.show('auth');
-      return;
-    }
-    this.$('guest-btn').hidden = true;
+    if (!Aether.firebase.isConfigured()) { this.showTitle(); return; }
     this.status('Connecting...');
     try { await Aether.firebase.init(); }
     catch (error) { this.fail(error.message); return; }
@@ -51,22 +53,69 @@ Aether.screens = {
     Aether.accounts.onChange(async user => {
       const mine = ++request;
       this.userId = user ? user.uid : null;
-      if (!user) { this.busy(false); this.show('auth'); return; }
+      this.saved = null;
+      if (!user) { this.busy(false); this.showTitle(); return; }
       this.status('Loading your character...');
       try {
         const character = await Aether.characters.load(user.uid);
         if (mine !== request) return;
-        if (character) this.enter(character); else this.openCreator();
+        this.saved = character;
+        const typed = this.fromLogin; this.fromLogin = false;
+        if (typed) this.play(); else this.showTitle();
       } catch (error) {
         if (mine === request) this.fail(Aether.accounts.explain(error));
       }
     });
   },
 
+  // ---- title screen ----
+  online() { return Aether.firebase.isConfigured(); },
+  character() { return this.online() ? this.saved : Aether.characters.loadGuest(); },
+  showTitle(part = 'main') {
+    this.busy(false);
+    const c = this.character(), has = c && c.name, loggedOut = this.online() && !this.userId;
+    for (const p of ['main', 'card', 'options']) this.$('title-' + p).hidden = p !== part;
+    this.$('title-play').textContent = has ? 'Continue' : loggedOut ? 'Log in / Play' : 'Play';
+    this.$('title-logout').hidden = !this.userId;
+    this.$('title-note').textContent = !this.online() ? 'Offline mode: your character is saved on this device only.'
+      : has ? 'Welcome back, ' + c.name + '.' : '';
+    this.show('title');
+  },
+  play() {
+    if (this.online() && !this.userId) return this.show('auth');
+    const c = this.character();
+    if (c && c.name) this.enter(c); else this.openCreator();
+  },
+  showCharacter() {
+    const c = this.character(), card = this.$('title-card');
+    if (this.online() && !this.userId) return this.show('auth');
+    if (!c || !c.name) return this.openCreator();
+    this.showTitle('card');
+    const id = (c.save && c.save.cls) || c.cls;
+    const look = Aether.characters.cleanLook((c.save && c.save.look) || c.appearance);
+    const info = document.createElement('p');
+    info.textContent = `Lv ${(c.save && c.save.level) || c.level || 1} ${id ? Aether.classes[id].name : ''}`;
+    const name = document.createElement('b'); name.textContent = c.name;
+    const back = document.createElement('button'); back.type = 'button'; back.textContent = 'Back'; back.onclick = () => this.showTitle();
+    card.replaceChildren(Aether.sprites.frame(look, 'down', 0), name, info, back);
+  },
+  showOptions() {
+    this.showTitle('options');
+    const S = Aether.settings, d = S.data;
+    const button = (label, key) => { const b = document.createElement('button'); b.type = 'button'; b.textContent = label; b.onclick = () => { key ? S.change(key) : this.showTitle(); if (key) setTimeout(() => this.showOptions(), key === 'full' ? 300 : 0); }; return b; };
+    const row = (label, ...buttons) => { const el = document.createElement('div'); el.className = 'opt-row'; const b = document.createElement('b'); b.textContent = label; el.append(b, ...buttons); return el; };
+    const rows = [row('Sound', button(d.mute ? 'Muted' : 'On', 'mute')),
+      row(`Music ${Math.round(d.music * 100)}%`, button('-', 'music-down'), button('+', 'music-up')),
+      row(`Effects ${Math.round(d.sfx * 100)}%`, button('-', 'sfx-down'), button('+', 'sfx-up'))];
+    if (document.documentElement.requestFullscreen) rows.push(row('Full screen', button(document.fullscreenElement ? 'Leave' : 'Enter', 'full')));
+    this.$('title-options').replaceChildren(...rows, button('Back'));
+  },
+
   busy(on) { for (const b of document.querySelectorAll('.screen button')) b.disabled = on; },
   message(id, text) { this.$(id).textContent = text; },
 
   async submitAuth(kind) {
+    this.fromLogin = true;
     if (!Aether.firebase.auth) return;
     const email = this.$('email').value.trim(), password = this.$('password').value;
     if (!email || !password) { this.message('auth-msg', 'Enter your email and password.'); return; }
@@ -87,45 +136,68 @@ Aether.screens = {
     } catch (error) { this.message('auth-msg', Aether.accounts.explain(error)); }
   },
 
-  playGuest() {
-    const saved = Aether.characters.loadGuest();
-    if (saved && saved.name) this.enter(saved); else this.openCreator();
-  },
-
-  // New character: pick a class, then design how you look.
+  // New character: class, looks and name on one screen.
   openCreator() {
     this.busy(false);
-    Aether.classPicker.open(id => this.design(id));
-  },
-
-  design(id) {
-    this.cls = id;
-    this.look = { ...Aether.defaultAppearance, ...Aether.classes[id].look };
+    this.look = { ...Aether.defaultAppearance };
+    this.touched = new Set();
     this.previewDir = 'down';
-    this.busy(false);
     this.message('create-msg', '');
-    this.refreshOptions();
+    this.$('confirm-box').hidden = true;
+    this.$('create-classes').replaceChildren(...Object.values(Aether.classes).map(c => {
+      const b = document.createElement('button');
+      b.type = 'button'; b.dataset.id = c.id;
+      const icon = document.createElement('img'); icon.src = Aether.icons.item(c.weapon); icon.alt = '';
+      b.append(icon, c.name);
+      b.onclick = () => this.pickClass(c.id);
+      return b;
+    }));
+    this.pickClass('warrior');
     this.show('create');
   },
 
-  // Each option row is "< Label: Choice >", which fits small screens.
+  // A class suggests an outfit, but never overwrites something you chose yourself.
+  pickClass(id) {
+    this.cls = id;
+    const c = Aether.classes[id];
+    for (const [key, value] of Object.entries({ ...Aether.defaultAppearance, ...c.look }))
+      if (!this.touched.has(key)) this.look[key] = value;
+    for (const b of this.$('create-classes').children) b.classList.toggle('on', b.dataset.id === id);
+    const names = { hp: 'HP', mp: 'MP', atk: 'Attack', def: 'Defense', matk: 'Magic', mdef: 'Resist', agi: 'Agility', tec: 'Technique' };
+    this.$('create-class-info').innerHTML = `<b>${c.name}</b><span>${c.role}</span>
+      <span class="up">${Object.entries(c.stats).map(([k, v]) => '+' + v + ' ' + (names[k] || k)).join(' · ')}</span>
+      <span>Weapon: ${Aether.items[c.weapon].name}</span>
+      <span>Skills: ${c.skills.map(k => `<b style="color:${Aether.skills[k].color}" title="${Aether.skills[k].desc}">${Aether.skills[k].name}</b>`).join(', ')}</span>`;
+    this.refreshOptions();
+  },
+
+  // Colors are swatches; everything else is "< Choice >".
   buildOptions() {
     const titles = { body: 'Body', skin: 'Skin', hairStyle: 'Hairstyle', hair: 'Hair color', eyes: 'Eyes',
-      outfit: 'Clothing', shirt: 'Top color', pants: 'Pants color', accessory: 'Accessory', trim: 'Accessory color' };
+      outfit: 'Clothing', shirt: 'Top color', pants: 'Pants color', accessory: 'Accessory', trim: 'Acc. color' };
     this.rows = {};
+    const set = (key, value) => { this.look[key] = value; this.touched.add(key); this.refreshOptions(); };
     for (const [key, choices] of Object.entries(Aether.lookOptions)) {
-      const row = document.createElement('div');
-      row.className = 'option';
-      row.innerHTML = `<span>${titles[key]}</span><button type="button">&lt;</button><output><i></i><b></b></output><button type="button">&gt;</button>`;
-      const [prev, next] = row.querySelectorAll('button');
-      const change = by => {
-        const i = choices.findIndex(c => c.value === this.look[key]);
-        this.look[key] = choices[(i + by + choices.length) % choices.length].value;
-        this.refreshOptions();
-      };
-      prev.onclick = () => change(-1); next.onclick = () => change(1);
-      prev.setAttribute('aria-label', 'Previous ' + titles[key]);
-      next.setAttribute('aria-label', 'Next ' + titles[key]);
+      const row = document.createElement('div'), colors = choices[0].value[0] === '#';
+      row.className = 'option' + (colors ? ' swatches' : '');
+      if (colors) {
+        row.innerHTML = `<span>${titles[key]}</span><div class="sw"></div>`;
+        row.lastChild.append(...choices.map(c => {
+          const b = document.createElement('button');
+          b.type = 'button'; b.dataset.value = c.value; b.style.background = c.value;
+          b.title = c.label; b.setAttribute('aria-label', titles[key] + ': ' + c.label);
+          b.onclick = () => set(key, c.value);
+          return b;
+        }));
+      } else {
+        row.innerHTML = `<span>${titles[key]}</span><button type="button" aria-label="Previous ${titles[key]}">&lt;</button><output><b></b></output><button type="button" aria-label="Next ${titles[key]}">&gt;</button>`;
+        const change = by => {
+          const i = choices.findIndex(c => c.value === this.look[key]);
+          set(key, choices[(i + by + choices.length) % choices.length].value);
+        };
+        const [prev, next] = row.querySelectorAll('button');
+        prev.onclick = () => change(-1); next.onclick = () => change(1);
+      }
       this.$('options').appendChild(row);
       this.rows[key] = row;
     }
@@ -133,11 +205,9 @@ Aether.screens = {
 
   refreshOptions() {
     for (const [key, choices] of Object.entries(Aether.lookOptions)) {
-      const choice = choices.find(c => c.value === this.look[key]);
-      this.rows[key].querySelector('b').textContent = choice.label;
-      const swatch = this.rows[key].querySelector('i');
-      swatch.hidden = choice.value[0] !== '#';
-      swatch.style.background = choice.value;
+      const row = this.rows[key];
+      if (row.classList.contains('swatches')) for (const b of row.lastChild.children) b.classList.toggle('on', b.dataset.value === this.look[key]);
+      else row.querySelector('b').textContent = (choices.find(c => c.value === this.look[key]) || choices[0]).label;
     }
     this.drawPreview();
   },
@@ -145,16 +215,30 @@ Aether.screens = {
   drawPreview() {
     const g = this.$('preview').getContext('2d');
     g.clearRect(0, 0, 160, 208);
-    g.drawImage(Aether.sprites.frame(this.look, this.previewDir), 0, 0);
+    g.drawImage(Aether.sprites.frame({ ...this.look, gw: Aether.classes[this.cls].weapon }, this.previewDir, 0), 0, 0);
   },
 
   randomise() {
-    for (const [key, choices] of Object.entries(Aether.lookOptions))
+    for (const [key, choices] of Object.entries(Aether.lookOptions)) {
       this.look[key] = choices[Math.floor(Math.random() * choices.length)].value;
+      this.touched.add(key);
+    }
     this.refreshOptions();
   },
 
-  async submitCharacter() {
+  // Ask once before the character is made.
+  submitCharacter() {
+    const name = this.$('char-name').value.trim();
+    const problem = Aether.characters.checkName(name);
+    if (problem) { this.message('create-msg', problem); return; }
+    this.message('create-msg', '');
+    if (document.activeElement) document.activeElement.blur();
+    this.$('confirm-text').textContent = `${name}, the ${Aether.classes[this.cls].name}. You can change your looks later. Your name and class stay with this character.`;
+    this.$('confirm-box').hidden = false;
+  },
+
+  async createCharacter() {
+    this.$('confirm-box').hidden = true;
     const name = this.$('char-name').value.trim();
     const problem = Aether.characters.checkName(name);
     if (problem) { this.message('create-msg', problem); return; }

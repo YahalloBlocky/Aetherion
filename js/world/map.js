@@ -33,7 +33,7 @@ Aether.maps = {
     exits: { S: 'mountain', E: 'mines' }, paint: [['cobble', 14, 11, 16, 11], ['snow', 3, 3, 38, 4]],
     houses: [['slate', 12, 8, 'anvil'], ['red', 27, 8, 'bed'], ['blue', 8, 21, 'potion']],
     npcs: [['brakka', 17, 14], ['ulla', 27, 14], ['gimm', 33, 18], ['pip', 15, 25]],
-    props: [['lamp', 14, 11], ['lamp', 29, 21], ['crate', 19, 10], ['barrel', 20, 10], ['rock', 36, 24], ['rock', 37, 24]] },
+    props: [['lamp', 18, 11], ['lamp', 29, 21], ['crate', 19, 10], ['barrel', 20, 10], ['rock', 36, 24], ['rock', 37, 24]] },
   mines: { name: 'Deep Mines', w: 44, h: 32, ground: 'cave', tree: 'rock', scatter: ['rock', 0.06], at: [3, -1], dark: true,
     exits: { W: 'stonehelm' }, spawns: [['bat', 14, 8], ['bat', 22, 24], ['bat', 30, 10], ['bat', 35, 22], ['golem', 34, 14], ['golem', 26, 25]],
     props: [['chest', 38, 16], ['ore', 16, 14], ['ore', 24, 17], ['crystal', 10, 7], ['crystal', 11, 8], ['crystal', 30, 26], ['crystal', 37, 8], ['crystal', 20, 5], ['crate', 6, 12], ['barrel', 7, 12]] },
@@ -56,10 +56,12 @@ Aether.roofs = { red: ['#c84b45', '#8a2c30', '#ec7a68'], blue: ['#3f6fc4', '#274
   slate: ['#6b7189', '#454a60', '#969cb4'], guild: ['#3b5bb0', '#243a7c', '#6d8cdc'] };
 
 Aether.buildMap = function (id) {
+  if (Aether.maps[id].indoor) return Aether.buildInterior(id);
+  if (Aether.maps[id].dungeon) return Aether.buildDungeon(id);
   const def = Aether.maps[id], T = 16, W = def.w, H = def.h, art = Aether.art, tiles = Aether.tiles;
   const ground = Array.from({ length: H }, () => Array(W).fill(def.ground));
   const solid = Array.from({ length: H }, () => Array(W).fill(0));   // 1 wall, 2 low (jumpable)
-  const objects = [], nodes = [];
+  const objects = [], nodes = [], lights = [];
   const inside = (x, y) => x >= 0 && y >= 0 && x < W && y < H;
   const paint = (type, x, y, w = 1, h = 1) => { for (let j = y; j < y + h; j++) for (let i = x; i < x + w; i++) if (inside(i, j)) ground[j][i] = type; };
   const block = (x, y, w = 1, h = 1, v = 1) => { for (let j = y; j < y + h; j++) for (let i = x; i < x + w; i++) if (inside(i, j)) solid[j][i] = v; };
@@ -96,35 +98,46 @@ Aether.buildMap = function (id) {
     objects.push({ image: p.image, x: x * T + p.dx, y: y * T + p.dy, w: p.image.width / 2, h: p.image.height / 2,
       baseY: (y + (name === 'fountain' ? 2 : 1)) * T - 3, low: name === 'fence', node });
     if (node) nodes.push(node);
+    if (name === 'lamp' || name === 'campfire' || name === 'forge') lights.push({ x: (x + 0.5) * T, y: y * T - (name === 'lamp' ? 10 : 0), r: name === 'lamp' ? 52 : 68 });
     reserve(x, y, node ? 2 : 1);
   };
   for (const [color, x, y, sign, size = 5] of def.houses || []) {
-    const image = tiles.house(...Aether.roofs[color], sign, size);
+    const image = tiles.house(...Aether.roofs[color], sign, size, def.style);
     objects.push({ image, x: x * T, y: (y + 3) * T - 82, w: size * T, h: 84, baseY: (y + 3) * T - 1 });
     block(x, y, size, 3);
     paint('path', x + Math.floor(size / 2), y + 3, 1, 1);
+    for (const at of [1, size - 1]) lights.push({ x: (x + at) * T, y: (y + 3) * T - 20, r: 30 }); // windows
     for (let i = -1; i <= size; i++) for (let j = -3; j <= 4; j++) reserved.add((x + i) + ',' + (y + j));
   }
   if (id === 'linden') addProp('fountain', 28, 23);
   for (const [name, x, y] of def.props || []) addProp(name, x, y);
   for (const [x, y, length] of def.fences || []) for (let i = 0; i < length; i++) if (ground[y][x + i] !== 'water') addProp('fence', x + i, y);
   if (id === 'linden') for (let x = 24; x <= 34; x++) { ground[34][x] = 'water'; solid[34][x] = 2; } // narrow stream
-  for (const list of [def.npcs || [], def.spawns || []]) for (const [, x, y] of list) reserve(x, y);
+  for (const list of [def.npcs || [], def.spawns || [], def.night || []]) for (const [, x, y] of list) reserve(x, y);
 
   for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
-    if (ground[y][x] === 'water' && !solid[y][x]) block(x, y);
+    if ((ground[y][x] === 'water' || ground[y][x] === 'lava') && !solid[y][x]) block(x, y);
+    if (ground[y][x] === 'swamp' && !solid[y][x]) block(x, y, 1, 1, 2); // jump over bog pools
     if (ground[y][x] === 'grass' && art.noise(x, y, 3) > 0.93) ground[y][x] = 'flower';
     const border = x < 2 || y < 2 || x >= W - 2 || y >= H - 2;
     const gate = exits.some(e => (e.side === 'W' && x < 2 && y >= cy && y < cy + 3) || (e.side === 'E' && x >= W - 2 && y >= cy && y < cy + 3) ||
       (e.side === 'N' && y < 2 && x >= cx && x < cx + 3) || (e.side === 'S' && y >= H - 2 && x >= cx && x < cx + 3));
-    if (gate) { solid[y][x] = 0; if (ground[y][x] === 'water') ground[y][x] = 'plank'; continue; }
-    if (solid[y][x] || ground[y][x] === 'water') { if (border) block(x, y); continue; }
+    if (gate) { solid[y][x] = 0; if (['water', 'lava', 'swamp'].includes(ground[y][x])) ground[y][x] = 'plank'; continue; }
+    if (solid[y][x] === 1 || ground[y][x] === 'water') { if (border) block(x, y); continue; }
+    if (solid[y][x] === 2) continue;
     const forest = def.scatter && !reserved.has(x + ',' + y) && art.noise(x, y) < def.scatter[1];
     const westWood = id === 'linden' && x < 9 && (y < 18 || y > 27) && !reserved.has(x + ',' + y) && art.noise(x, y) > 0.72;
-    if (border) { if ((x + y) % 2 === 0 || x === 0 || y === 0 || x === W - 1 || y === H - 1) addProp(def.tree, x, y); block(x, y); }
+    if (border) {
+      if (def.walls) { if (x === 1 || y === 1 || x === W - 2 || y === H - 2) addProp(def.walls, x, y); else if ((x + y) % 2 === 0) addProp(def.tree, x, y); }
+      else if ((x + y) % 2 === 0 || x === 0 || y === 0 || x === W - 1 || y === H - 1) addProp(def.tree, x, y);
+      block(x, y);
+    }
     else if (forest) addProp(def.scatter[0], x, y);
     else if (westWood) addProp('tree', x, y);
   }
+
+  // Walk up into a doorway to go inside.
+  for (const d of def.doors || []) exits.push({ to: d.id, x: d.x - 8, y: d.y, w: 16, h: 10, door: -1 });
 
   const npcs = (def.npcs || []).map(([npc, x, y]) => {
     const data = Aether.npcs[npc], n = { ...data, id: npc, x: (x + 0.5) * T, y: (y + 0.8) * T };
@@ -136,11 +149,11 @@ Aether.buildMap = function (id) {
   // Ground is painted once into one big picture.
   const [picture, g] = art.canvas(W * T, H * T);
   for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) tiles.ground(g, ground[y][x], x, y, x * T, y * T);
-  if (def.ground === 'water' || id === 'harbor' || id === 'linden') for (let y = 1; y < H - 1; y++) for (let x = 1; x < W - 1; x++)
+  if (def.ground === 'water' || def.paint && def.paint.some(p => p[0] === 'water')) for (let y = 1; y < H - 1; y++) for (let x = 1; x < W - 1; x++)
     if (ground[y][x] === 'water' && ground[y - 1][x] !== 'water') art.rect(g, '#d8f4ff', x * T, y * T, T, 1.5);
 
   return {
-    id, def, name: def.name, ground, solid, objects, picture, exits, entry, npcs, nodes,
+    id, def, name: def.name, ground, solid, objects, picture, exits, entry, npcs, nodes, lights,
     pixelWidth: W * T, pixelHeight: H * T,
     spawn: id === 'linden' ? { x: 29.5 * T, y: 21 * T } : { x: (cx + 1.5) * T, y: (cy + 2) * T },
     isBlocked(left, top, right, bottom, airborne) {

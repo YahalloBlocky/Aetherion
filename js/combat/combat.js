@@ -11,12 +11,13 @@ Aether.combat = {
     this.effects = []; this.shots = []; this.numbers = [];
   },
 
-  targets() { return this.dummies.concat(Aether.monsters.list.filter(m => m.state !== 'dead')); },
+  targets() { return this.dummies.concat(Aether.monsters.list.filter(m => m.state !== 'dead'), Aether.pvp.targets()); },
 
   float(x, y, text, color, critical) { this.numbers.push({ x, y, text, color, critical, life: 0.9 }); },
 
   hurtPlayer(p, raw, magic) {
     if (!p.alive || p.safe > 0) return;
+    Aether.audio.play(this.blocking && p.stamina >= 12 ? 'block' : 'hurt');
     const stats = Aether.progress.current, b = this.buffs;
     let amount = Math.max(1, Math.round(raw * 40 / (37 + (magic ? stats.mdef : stats.def))));
     if (b.guard) amount = Math.max(1, Math.round(amount * (1 - b.guard.cut)));
@@ -35,7 +36,7 @@ Aether.combat = {
     p.hp = Math.max(0, p.hp - amount);
     p.safe = 0.6; this.calm = 0;
     this.float(p.x, p.y - 24, '-' + amount, '#ff6b6b');
-    if (!p.hp) { p.alive = false; this.deadFor = 5; }
+    if (!p.hp) { p.alive = false; this.deadFor = 5; Aether.audio.play('death'); }
   },
 
   // Skill pays off: avoiding a hit at the last moment restores MP.
@@ -70,7 +71,7 @@ Aether.combat = {
     this.perform(player, this.weapon + (finisher ? '*' : ''), player.aim, player.x, player.y);
   },
 
-  canUse(id) { return !(this.cooldowns[id] > 0) && this.mp >= Aether.skills[id].mp; },
+  canUse(id) { return Aether.progress.usable(id) && !(this.cooldowns[id] > 0) && this.mp >= Aether.skills[id].mp; },
 
   // distance is 0..1 of the skill's range (used by area skills).
   useSkill(player, id, angle, distance) {
@@ -93,13 +94,14 @@ Aether.combat = {
   // Press = a short parry window. Keep holding = block.
   startParry(player) {
     if (this.parryWait > 0 || !player.alive) return;
-    this.parry = this.weapon === 'bow' || this.weapon === 'staff' ? 0.14 : this.weapon === 'bulwark' ? 0.3 : 0.22;
+    this.parry = ['bow', 'staff', 'crossbow', 'spellbook'].includes(this.weapon) ? 0.14 : this.weapon === 'bulwark' ? 0.3 : this.weapon === 'greatsword' ? 0.25 : 0.22;
     this.parryWait = 0.9; // no spamming: a missed parry leaves you open
     player.act('parry', player.aim);
   },
 
   // Called when a parryable attack reaches you inside the window.
   parried(p) {
+    Aether.audio.play('parry');
     this.parry = 0; this.parryWait = 0.2; this.freeze = 0.09; this.shake = 0.2;
     p.safe = 0.5;
     this.mp = Math.min(this.MAX_MP, this.mp + 15);
@@ -109,7 +111,11 @@ Aether.combat = {
   },
 
   perform(player, kind, angle, tx, ty) {
-    if (kind !== 'riposte') player.act(kind, angle);
+    if (kind !== 'riposte') {
+      player.act(kind, angle);
+      const name = kind.replace('*', '');
+      Aether.audio.play(Aether.weapons[name] ? name : Aether.skills[name] && Aether.skills[name].magic === false ? this.weapon : 'cast');
+    }
     this.last = { n: this.last.n + 1, kind, deg: Math.round(angle * 180 / Math.PI), x: Math.round(tx), y: Math.round(ty) };
     this.spawn(kind, player.x, player.y, angle, tx, ty, true, player);
   },
@@ -143,7 +149,11 @@ Aether.combat = {
     if (finisher && s.shape === 'arc') s = { ...s, range: s.range * 1.2, arc: s.arc * 1.25, damage: s.damage * 1.4, finisher: true };
     const base = { s, x, y, angle, mine };
     if (s.heal || s.shield || s.guard || s.boost || s.rush) this.support(s, x, y, tx, ty, mine);
-    if (s.shape === 'shot' || s.shape === 'line') return this.shots.push({ ...base, travelled: 0, hit: new Set() });
+    if (s.shape === 'shot' || s.shape === 'line') {
+      const count = s.spread || 1;
+      for (let i = 0; i < count; i++) this.shots.push({ ...base, angle: angle + (i - (count - 1) / 2) * 0.17, travelled: 0, hit: new Set() });
+      return;
+    }
     if (s.shape === 'circle') return this.effects.push({ ...base, x: tx, y: ty, wait: s.delay, life: 0.5, max: 0.5 });
     if (s.shape === 'support') return this.effects.push({ ...base, wait: 0, life: 0.5, max: 0.5 });
     const life = s.shape === 'self' ? 0.55 : s.finisher ? 0.3 : 0.2;
@@ -173,6 +183,8 @@ Aether.combat = {
     const cursed = P.data.mark ? 1.12 : 1, boost = this.buffs.boost ? this.buffs.boost.mult : 1;
     const amount = Math.max(1, Math.round(s.damage * cursed * boost * power * rank * mastery * (0.9 + Math.random() * 0.2) * (critical ? 1.8 + (stats.tec - 5) * 0.01 : 1)) - (d.defense || 0));
     if (monster) P.addMastery(1);
+    Aether.audio.play(critical ? 'crit' : 'hit');
+    if (d.pvp) return Aether.pvp.send(d.pvp, amount, s.magic);
     this.numbers.push({ x: d.x + Math.random() * 10 - 5, y: d.y - 26, text: critical ? amount + '!' : String(amount), critical, life: 0.8 });
     if (critical || s.finisher) { this.freeze = Math.max(this.freeze, 0.05); this.shake = Math.max(this.shake, 0.12); }
     if (monster) return Aether.monsters.hurt(d, amount);
@@ -210,8 +222,8 @@ Aether.combat = {
       p.x += Math.cos(p.angle) * step; p.y += Math.sin(p.angle) * step; p.travelled += step;
       let stop = p.travelled >= s.range || this.map.isBlocked(p.x - 1, p.y - 3, p.x + 1, p.y - 1, true);
       for (const d of this.targets()) {
-        if (d.down > 0 || p.hit.has(d) || Math.hypot(d.x - p.x, d.y - p.y) > size + (d.r || 6)) continue;
-        p.hit.add(d);
+        if (d.down > 0 || p.hit.has(d.key || d) || Math.hypot(d.x - p.x, d.y - p.y) > size + (d.r || 6)) continue;
+        p.hit.add(d.key || d);
         if (s.stun && d.t && !d.t.boss && Aether.multiplayer.isHost()) d.stun = s.stun;
         if (!s.splash) this.damage(d, s, p.mine);
         if (s.shape !== 'line') stop = true; // the lance pierces, arrows and orbs don't
@@ -325,7 +337,7 @@ Aether.combat = {
           const a = i / (12 - ring * 4) * 6.29 + ring, d = R * (ring ? 0.5 : 0.92);
           const x = e.x + Math.cos(a) * d, y = e.y + Math.sin(a) * d * 0.8, h = (14 + (i % 3) * 5) * rise;
           g.globalAlpha = Math.min(1, fade * 1.6);
-          g.fillStyle = '#4fb4f0'; g.beginPath(); g.moveTo(x - 4, y); g.lineTo(x + Math.cos(a) * 3, y - h); g.lineTo(x + 4, y); g.fill();
+          g.fillStyle = s.color; g.beginPath(); g.moveTo(x - 4, y); g.lineTo(x + Math.cos(a) * 3, y - h); g.lineTo(x + 4, y); g.fill();
           g.fillStyle = '#e8fbff'; g.beginPath(); g.moveTo(x - 1.5, y); g.lineTo(x + Math.cos(a) * 3, y - h); g.lineTo(x + 1, y); g.fill();
         }
       } else {                               // explosion: pillar of light, shockwave and sparks
@@ -373,7 +385,7 @@ Aether.combat = {
         poly(p.s.color, [[-34, 0], [-6, -9], [12, 0], [-6, 9]], 0.3);
         poly('#3f9fe8', [[-16, 0], [-2, -6], [15, 0], [-2, 6]]); poly('#c9f4ff', [[-10, 0], [0, -3], [13, 0], [0, 3]]); poly('#fff', [[-4, 0], [2, -1], [10, 0], [2, 1]]);
         for (let i = 0; i < 4; i++) poly('#fff', [[-18 - i * 6, -5 + (i * 7) % 11], [-16 - i * 6, -7 + (i * 7) % 11], [-14 - i * 6, -5 + (i * 7) % 11], [-16 - i * 6, -3 + (i * 7) % 11]], 0.8);
-      } else if (p.s.splash) {
+      } else if (p.s.splash || p.s.orb) {
         poly(p.s.color, [[-20, 0], [-2, -5], [6, 0], [-2, 5]], 0.5);
         g.globalAlpha = 0.45; g.fillStyle = p.s.color; g.beginPath(); g.arc(0, 0, 7, 0, 6.29); g.fill();
         g.globalAlpha = 1; g.fillStyle = '#f1e2ff'; g.beginPath(); g.arc(0, 0, 3.5, 0, 6.29); g.fill();

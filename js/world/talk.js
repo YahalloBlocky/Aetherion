@@ -58,6 +58,11 @@ Aether.talk = {
     ore: t('Need materials for the forge?', ['I am out of good iron. Three lumps. Golems carry it, and there are seams in the rock if you prefer a quieter life.'], 'Bring it heavy.', 'Three iron ore. Golems, or the orange seams.', 'I brought the iron.', 'Now that is proper dark iron. This ring is yours.'),
     shells: t('Anything I can do at the harbor?', ['Sailors want tide shell charms before they will sail. Superstitious lot. I want four.'], 'The crabs will object.', 'Four shells from the coast crabs.', 'Four shells, as asked.', 'They will sail now. Here.'),
     cartographer: t('Do you have a research task?', ['My map is mostly guesses. Walk to Stonehelm, Azure Harbor and Gull Isle, and I can stop guessing.'], 'Splendid. Take notes. Or at least look around.', 'Stonehelm, Azure Harbor and Gull Isle.', 'I have seen all three.', 'Now my map has corners! Wonderful.'),
+    ...Object.fromEntries(Object.values(Aether.classes).map(c => {
+      const skill = Aether.skills[c.more[1]].name;
+      return ['class_' + c.id, t('Train me as a ' + c.name + '.', ['So you want more than swinging and hoping. Good.', 'A ' + c.name + ' who passes my trial learns ' + skill + '. Nobody is handed it.'],
+        'Then go. Come back breathing.', 'Your trial is not done. ' + skill + ' can wait, the monsters will not.', 'I have finished the trial.', 'Well fought. Now watch closely... that is ' + skill + '. Set it on a button in your Skills.')];
+    })),
     thornback: t('What is the biggest thing on your board?', ['Old Thornback. Greenfield, far southwest. He has outlived two guildmasters.'], 'I will start writing the nice version of your story.', 'Old Thornback, in Greenfield.', 'Thornback is down.', 'I... give me a moment. All those years. Well done.')
   };
 })();

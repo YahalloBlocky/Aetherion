@@ -65,6 +65,11 @@ Aether.controls = {
     };
     this.buttons.forEach((b, i) => {
       const s = Aether.skills[Aether.skillSlots[i]];
+      if (!s) { // nothing unlocked for this button yet
+        b.style.color = '#8a93b0'; b.title = 'Empty. Fight to raise your weapon mastery.'; b.setAttribute('aria-label', 'Empty skill');
+        b.querySelector('path').setAttribute('d', ''); b.querySelector('span').textContent = '—';
+        return;
+      }
       b.style.color = s.color; b.title = s.name + ' (' + Aether.keys.label('skill' + (i + 1)) + ')'; b.setAttribute('aria-label', s.name);
       b.querySelector('path').setAttribute('d', paths[s.icon]);
       b.querySelector('span').textContent = s.name.split(' ').pop();
@@ -72,7 +77,7 @@ Aether.controls = {
   },
 
   begin(id, pointer, e) {
-    if (this.aim) return; // one skill at a time
+    if (!id || this.aim) return; // one skill at a time
     this.aim = { id, pointer, start: e && { x: e.clientX, y: e.clientY }, dragged: false, angle: 0, distance: 0.7, cancel: false };
     if (e) this.cancelZone.hidden = false;
   },
@@ -135,9 +140,10 @@ Aether.controls = {
     const combat = Aether.combat;
     this.buttons.forEach((b, i) => {
       const id = Aether.skillSlots[i], s = Aether.skills[id], left = combat.cooldowns[id] || 0;
+      if (!s) { b.querySelector('em').style.height = '0'; b.querySelector('b').textContent = ''; b.classList.add('empty'); return; }
       b.querySelector('em').style.height = (left / s.cooldown * 100) + '%';
       b.querySelector('b').textContent = left > 0 ? Math.ceil(left) : '';
-      b.classList.toggle('empty', combat.mp < s.mp);
+      b.classList.toggle('empty', combat.mp < s.mp || !Aether.progress.usable(id));
     });
     this.parryButton.querySelector('em').style.height = (combat.parryWait / 0.9 * 100) + '%';
   }

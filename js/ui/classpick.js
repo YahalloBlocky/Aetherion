@@ -18,7 +18,7 @@ Aether.classPicker = {
       return b;
     }));
     $('class-ok').onclick = () => done(chosen);
-    $('class-back').onclick = () => Aether.screens.logout();
+    $('class-back').onclick = () => Aether.screens.showTitle();
     show();
     Aether.screens.show('class');
   }

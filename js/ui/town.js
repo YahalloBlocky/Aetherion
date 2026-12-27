@@ -2,9 +2,15 @@
 Object.assign(Aether.panel, {
   questCard(id, action) {
     const q = Aether.quests[id], r = q.reward, J = Aether.journal;
-    const reward = [r.exp && r.exp + ' EXP', r.gold && r.gold + ' gold', ...Object.entries(r.items || {}).map(([k, n]) => Aether.items[k].name + (n > 1 ? ' x' + n : ''))].filter(Boolean).join(', ');
+    const reward = [r.exp && r.exp + ' EXP', r.gold && r.gold + ' gold', r.skill && 'skill: ' + Aether.skills[r.skill].name, ...Object.entries(r.items || {}).map(([k, n]) => Aether.items[k].name + (n > 1 ? ' x' + n : ''))].filter(Boolean).join(', ');
     const progress = action ? '' : q.goals.map((g, i) => J.count(id, i) + '/' + g.n).join(' · ');
+    const active = !action && J.state(id) === 'active';
+    const place = active ? J.place(id) : '';
+    const next = !active ? '' : J.ready(id) ? `Return to ${(Aether.npcs[q.turnIn] || {}).name}` : 'Go to';
+    const followed = Aether.settings.data.track === id;
     return `<div class="detail"><b>${q.title}</b><small>${q.category} quest ${progress}</small><span>${q.desc}</span><small>Reward: ${reward}</small>
+      ${active && place ? `<small class="up">${next}${J.ready(id) ? ' in ' : ': '}${place}</small>` : ''}
+      ${active ? `<div class="chips">${this.button('track', id, followed ? 'Following' : 'Follow', followed ? 'class="on"' : '')}</div>` : ''}
       ${action ? this.button(action, id, action === 'accept' ? 'Accept' : 'Complete quest') : ''}</div>`;
   },
 
@@ -19,20 +25,29 @@ Object.assign(Aether.panel, {
     return html;
   },
 
+  questTab: 'active',
   quests() {
-    const J = Aether.journal, ids = Object.keys(Aether.quests);
+    const J = Aether.journal, ids = Object.keys(Aether.quests), tab = this.questTab;
     const active = ids.filter(id => J.state(id) === 'active'), done = ids.filter(id => J.state(id) === 'done');
-    return `<p><b>Active</b></p>${active.map(id => this.questCard(id)).join('') || '<p>None. Look for ! above people.</p>'}
-      <p><b>Completed</b> (${done.length})</p>${done.map(id => `<div class="row-line"><b>${Aether.quests[id].title}<small>${Aether.quests[id].category}</small></b></div>`).join('')}`;
+    const tabs = `<div class="chips">${this.button('questtab', 'active', `Active (${active.length})`, tab === 'active' ? 'class="on"' : '')}${this.button('questtab', 'done', `Completed (${done.length})`, tab === 'done' ? 'class="on"' : '')}</div>`;
+    const list = tab === 'active' ? active : done;
+    const groups = [...new Set(list.map(id => Aether.quests[id].category))].sort((a, b) => (b === 'Main') - (a === 'Main'));
+    const body = groups.map(group => {
+      const mine = list.filter(id => Aether.quests[id].category === group);
+      return `<p><b>${group} quests</b></p>` + (tab === 'active' ? `<div class="cards">${mine.map(id => this.questCard(id)).join('')}</div>`
+        : mine.map(id => `<div class="row-line"><b>${Aether.quests[id].title}<small>${Aether.quests[id].desc}</small></b></div>`).join(''));
+    }).join('');
+    const none = tab === 'active' ? '<p>No active quests. Look for ! above people.</p>' : '<p>Nothing finished yet.</p>';
+    return tabs + (body || none) + (tab === 'done' ? '<p>Some quests are hidden. They reveal themselves by how you play.</p>' : '');
   },
 
   map() {
-    const seen = Aether.progress.data.seen, here = Aether.multiplayer.map;
-    const known = id => seen[id] || Object.entries(Aether.maps).some(([other, m]) => seen[other] && Object.values(m.exits).includes(id));
-    const cells = Object.entries(Aether.maps).filter(([id]) => known(id)).map(([id, m]) =>
-      `<div class="place${seen[id] ? '' : ' unknown'}${id === here ? ' here' : ''}" style="grid-column:${m.at[0] + 1};grid-row:${m.at[1] + 2}">
-        ${seen[id] ? m.name : '???'}${id === here ? '<small>You are here</small>' : m.safe && seen[id] ? '<small>Village</small>' : ''}</div>`).join('');
-    return `<p>Discovered ${Object.keys(seen).length} of ${Object.keys(Aether.maps).length}. North is up.</p><div class="world">${cells}</div>`;
+    setTimeout(() => {
+      const canvas = document.getElementById('atlas');
+      if (canvas) Aether.worldmap.open(canvas, document.getElementById('region'));
+    }, 0);
+    return `<div class="atlas"><canvas id="atlas" width="1200" height="672"></canvas>
+      <div><div class="detail" id="region"></div><p>Discovered ${Object.keys(Aether.progress.data.seen).filter(id => !Aether.maps[id].indoor).length} of ${Object.values(Aether.maps).filter(m => !m.indoor).length}. Tap a place to read about it.</p></div></div>`;
   },
 
   bestiary() {

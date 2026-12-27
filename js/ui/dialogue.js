@@ -20,6 +20,7 @@ Aether.dialogue = {
     Aether.menu.talking();
     Aether.journal.event('talk', npc.id);
     this.npc = npc; Aether.panel.who = npc;
+    this.story = Object.values(Aether.quests).some(q => q.category === 'Main' && (q.giver === npc.id || q.turnIn === npc.id));
     const data = Aether.talk[npc.id];
     const img = this.el.querySelector('img');
     img.hidden = !!npc.object;
@@ -51,6 +52,8 @@ Aether.dialogue = {
     for (const [question, answer] of data.topics) list.push({ label: question, go: () => this.pages(answer, question, this.menuChoices()) });
     if (npc.shop) list.push({ label: 'Show me what you sell.', go: () => Aether.menu.show('npc') });
     if (npc.smith) list.push({ label: 'Can you forge something?', go: () => Aether.menu.show('npc') });
+    if (npc.bank) list.push({ label: 'I would like to use my vault.', go: () => Aether.menu.show('bank') });
+    if (npc.healer) list.push({ label: 'Please tend my wounds. (' + this.fee() + ' gold)', go: () => this.heal() });
     if (npc.inn) list.push({ label: 'I would like to rest here.', go: () => {
       Aether.progress.rest(Aether.multiplayer.map);
       this.say('Rest well. If the worst happens out there, you will wake up here.', 'I would like to rest here.', this.menuChoices());
@@ -59,9 +62,21 @@ Aether.dialogue = {
     return list;
   },
 
+  // Temples restore you, and lift the Voidmark for those who cannot beat it yet.
+  fee() { return Aether.progress.level * 3 + (Aether.progress.data.mark ? 200 : 0); },
+  heal() {
+    const P = Aether.progress, cost = this.fee(), said = 'Please tend my wounds.';
+    if (P.data.gold < cost) return this.say('The lamps need oil, child. Come back with ' + cost + ' gold.', said, this.menuChoices());
+    P.data.gold -= cost;
+    P.player.hp = P.player.maxHp; P.player.stamina = P.player.maxStamina; Aether.combat.mp = Aether.combat.MAX_MP;
+    const cursed = P.data.mark;
+    P.data.mark = false; P.changed(true);
+    this.say(cursed ? 'There. The dark mark is gone. Do try not to earn another.' : 'There. Walk in the light of the Five.', said, this.menuChoices());
+  },
+
   offer(id) {
     const q = Aether.quests[id], words = Aether.questTalk[id], r = q.reward;
-    const reward = [r.exp && r.exp + ' EXP', r.gold && r.gold + ' gold', ...Object.entries(r.items || {}).map(([k, n]) => Aether.items[k].name + (n > 1 ? ' x' + n : ''))].filter(Boolean).join(', ');
+    const reward = [r.exp && r.exp + ' EXP', r.gold && r.gold + ' gold', r.skill && 'skill: ' + Aether.skills[r.skill].name, ...Object.entries(r.items || {}).map(([k, n]) => Aether.items[k].name + (n > 1 ? ' x' + n : ''))].filter(Boolean).join(', ');
     this.pages(words.offer, words.ask, [
       { label: 'I will do it.', cls: 'quest', go: () => { Aether.journal.accept(id); this.say(words.yes, 'I will do it.', this.menuChoices()); } },
       { label: 'Not right now.', go: () => this.say('No hurry. Ask me when you are ready.', 'Not right now.', this.menuChoices()) }
@@ -73,6 +88,14 @@ Aether.dialogue = {
   },
   turnIn(id) {
     const words = Aether.questTalk[id];
+    if (words.choice && !words.chosen) { // a story decision before the quest closes
+      return this.say(words.thanks, words.turn, words.choice.map(c => ({ label: c.label, cls: 'quest', go: () => {
+        Aether.journal.finish(id);
+        for (const [item, n] of Object.entries(c.items)) Aether.progress.add(item, n);
+        Aether.progress.changed(true);
+        this.say(c.thanks, c.label, this.menuChoices(), 'Quest complete: ' + Aether.quests[id].title);
+      } })));
+    }
     Aether.journal.finish(id);
     this.say(words.thanks, words.turn, this.menuChoices(), 'Quest complete: ' + Aether.quests[id].title);
   },

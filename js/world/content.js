@@ -7,7 +7,7 @@
   Aether.npcs = {
     maren: npc('Elder Maren', 'Village Elder', look('#d3d6e2', 'long', '#6a449c', 'robe'), ['Welcome to Linden, child. The roads were safe once.', 'Since the Primordial Guardians fell silent, even the slimes grow bold.']),
     bren: npc('Bren', 'Guildmaster', look('#73432b', 'short', '#2f55a8', 'coat', 'cape', '#c0353b'), ['The Adventurer Guild pays for results, not stories.'], { guild: true }),
-    tilda: npc('Tilda', 'Weapons', look('#cf6430', 'ponytail', '#c0353b', 'vest'), ['Your class is how you began. Any weapon can still be yours.'], { shop: ['sword', 'bow', 'staff', 'daggers', 'mace', 'spear', 'bulwark', 'gauntlets', 'fang_sword'] }),
+    tilda: npc('Tilda', 'Weapons', look('#cf6430', 'ponytail', '#c0353b', 'vest'), ['Your class is how you began. Any weapon can still be yours.'], { shop: ['sword', 'bow', 'staff', 'daggers', 'mace', 'spear', 'bulwark', 'gauntlets', 'greatsword', 'axe', 'crossbow', 'spellbook', 'fang_sword'] }),
     pell: npc('Pell', 'Potions', look('#6e4aa8', 'short', '#6a449c', 'robe'), ['Freshly brewed. Mostly.'], { shop: ['potion', 'ether'] }),
     hana: npc('Hana', 'Innkeeper', look('#e8c15a', 'long', '#3f8a5a', 'tunic'), ['A warm bed, and I will remember your face if the worst happens.'], { inn: true }),
     dorn: npc('Dorn', 'Blacksmith', look('#2a2533', 'shaved', '#2c2a38', 'vest', 'headband', '#c0353b', '#a86d46'), ['Bring me parts from the wilds and I will make something of them.'], { smith: ['fang_sword', 'ash_boots', 'ore_blade'] }),
@@ -32,7 +32,8 @@
   Aether.recipes = {
     fang_sword: { need: { goblin_fang: 5 }, gold: 60 }, ash_boots: { need: { ash_pelt: 4 }, gold: 80 },
     ore_blade: { need: { iron_ore: 5 }, gold: 150 }, pelt_legs: { need: { ash_pelt: 3 }, gold: 40 },
-    stone_ring: { need: { iron_ore: 3 }, gold: 60 }
+    stone_ring: { need: { iron_ore: 3 }, gold: 60 }, chain_mail: { need: { iron_ore: 6, tough_hide: 3 }, gold: 220 },
+    dawn_sword: { need: { ember_core: 4, crystal_shard: 3 }, gold: 900 }, dawn_mail: { need: { crystal_shard: 4, frost_fang: 4 }, gold: 1000 }
   };
 
   // turnIn: who you hand the quest to, if it is not the one who gave it.
@@ -54,6 +55,15 @@
     shells: q('Harbor Charms', 'Collection', 'nerissa', 'Collect shells from the crabs on the coast.', [bring('shell', 4)], { exp: 180, gold: 120 }),
     cartographer: q('The Far Corners', 'Exploration', 'scholar', 'Set foot in Stonehelm, Azure Harbor and Gull Isle.', [visit('stonehelm'), visit('harbor'), visit('isle')], { exp: 350, gold: 200 }),
     thornback: q('The Old One', 'Boss', 'bren', 'Defeat Old Thornback.', [kill('thorn', 1)], { exp: 450, gold: 200 }, { level: 8 }),
+    // Class quests: Bren trains every class. Each one teaches a skill.
+    ...Object.fromEntries([
+      ['warrior', 'The Unbroken Line', kill('golem', 3)], ['archer', 'Eyes of the Hawk', kill('wolf', 6)], ['mage', 'A Spark in the Dark', kill('bat', 8)],
+      ['assassin', 'Unseen Blade', kill('goblin', 10)], ['cleric', 'Waters of Mercy', bring('slime_dew', 8)], ['lancer', 'Break the Stone', kill('golem', 3)],
+      ['guardian', 'Hold the Shore', kill('crab', 8)], ['fighter', 'Faster than Fangs', kill('wolf', 6)]
+    ].map(([cls, title, goal]) => {
+      const skill = Aether.classes[cls].more[1];
+      return ['class_' + cls, q(title, 'Class', 'bren', 'A trial for a ' + Aether.classes[cls].name + '. It teaches ' + Aether.skills[skill].name + '.', [goal], { exp: 300, skill }, { cls, level: 12 })];
+    })),
     // Hidden: it is never offered. It completes by itself.
     untouched: q('Untouchable', 'Hidden', '', 'You felled Old Thornback without taking a single hit.', [{ type: 'flawless', target: 'thorn', n: 1 }], { exp: 500, items: { thorn_charm: 1 } })
   };

@@ -6,7 +6,7 @@ Aether.journal = {
   available(id) {
     const q = Aether.quests[id], need = q.need;
     return q.category !== 'Hidden' && this.state(id) === 'none' &&
-      (!need.quest || this.state(need.quest) === 'done') && Aether.progress.level >= (need.level || 1);
+      (!need.quest || this.state(need.quest) === 'done') && (!need.cls || need.cls === Aether.progress.data.cls) && Aether.progress.level >= (need.level || 1);
   },
   offers(npc) { return Object.keys(Aether.quests).filter(id => Aether.quests[id].giver === npc && this.available(id)); },
   turnIns(npc) { return Object.keys(Aether.quests).filter(id => Aether.quests[id].turnIn === npc && this.state(id) === 'active' && this.ready(id)); },
@@ -32,8 +32,10 @@ Aether.journal = {
     for (const g of q.goals) if (g.type === 'bring') for (let i = 0; i < g.n; i++) P.remove(g.item);
     this.data.quests[id].s = 'done';
     P.add('gold', q.reward.gold || 0);
+    if (q.reward.skill && P.classSkills().includes(q.reward.skill)) P.data.skills[q.reward.skill] = P.data.skills[q.reward.skill] || 1;
     for (const [item, n] of Object.entries(q.reward.items || {})) P.add(item, n);
     this.toast('Quest complete: ' + q.title);
+    Aether.audio.play('quest');
     P.gainExp(q.reward.exp || 0);
     P.changed(true);
   },
@@ -58,6 +60,7 @@ Aether.journal = {
   },
 
   visit(map) {
+    if (Aether.maps[map].indoor) return; // rooms are not places to discover
     if (!this.data.seen[map]) {
       this.data.seen[map] = 1;
       this.toast('Discovered ' + Aether.maps[map].name);
@@ -81,14 +84,36 @@ Aether.journal = {
     this.timer = setTimeout(() => { el.hidden = true; this.queue = []; }, 3500);
   },
 
+  // Which place a villager or monster is found in.
+  whereIs(who) {
+    const found = Object.values(Aether.maps).find(d => d.keeper === who || (d.npcs || []).some(n => n[0] === who));
+    return found ? found.name : '';
+  },
+  huntingGround(type) {
+    const found = Object.values(Aether.maps).find(d => [...(d.spawns || []), ...(d.night || [])].some(s => s[0] === type)) ||
+      Object.values(Aether.maps).find(d => d.boss === type || (d.pool || []).includes(type));
+    return found ? found.name : '';
+  },
+  // Where to go next for an active quest.
+  place(id) {
+    const q = Aether.quests[id];
+    if (this.ready(id)) return this.whereIs(q.turnIn);
+    const g = q.goals.find((goal, i) => this.count(id, i) < goal.n);
+    if (g.map) return Aether.maps[g.map].name;
+    if (g.who) return this.whereIs(g.who);
+    if (g.target) return this.huntingGround(g.target);
+    return '';
+  },
+
   // Short text for the on-screen tracker.
   tracker() {
-    const id = Object.keys(this.data.quests).find(k => this.data.quests[k].s === 'active' && Aether.quests[k].category === 'Main') ||
+    const followed = Aether.settings.data.track;
+    const id = (followed && this.state(followed) === 'active' && followed) || Object.keys(this.data.quests).find(k => this.data.quests[k].s === 'active' && Aether.quests[k].category === 'Main') ||
       Object.keys(this.data.quests).find(k => this.data.quests[k].s === 'active');
     if (!id) return this.available('arrival') ? '◆ Talk to Elder Maren' : '';
     const q = Aether.quests[id];
     return '◆ ' + q.title + '\n' + (this.ready(id) ? 'Return to ' + (Aether.npcs[q.turnIn] || {}).name
-      : q.goals.map((g, i) => ({ kill: 'Defeat', bring: 'Collect', talk: 'Find', visit: 'Reach' }[g.type] || '') + ' ' +
+      : q.goals.map((g, i) => ({ kill: 'Defeat', bring: 'Collect', talk: 'Find', visit: 'Reach', solve: 'Open the way in' }[g.type] || '') + ' ' +
         (g.target ? Aether.monsterTypes[g.target].name : g.item ? Aether.items[g.item].name : g.who ? Aether.npcs[g.who].name : Aether.maps[g.map].name) +
         ' ' + this.count(id, i) + '/' + g.n).join('\n'));
   }

@@ -21,6 +21,7 @@ Aether.gathering = {
     if (kind.gold) found.gold = Math.round(kind.gold[0] + Math.random() * (kind.gold[1] - kind.gold[0]));
     for (const [item, chance, n] of kind.drops) if (Math.random() < chance) found[item] = (found[item] || 0) + n;
     for (const [item, n] of Object.entries(found)) P.add(item, n);
+    Aether.audio.play(node.kind === 'ore' || node.kind === 'crystal' ? 'mine' : 'chest');
     P.data.nodes[node.key] = Date.now() + kind.minutes * 60000;
     const list = Object.entries(found).map(([item, n]) => item === 'gold' ? n + ' gold' : Aether.items[item].name + (n > 1 ? ' x' + n : ''));
     J.toast(list.length ? 'You got ' + list.join(', ') : 'You found nothing this time.');

@@ -3,7 +3,7 @@ Aether.settings = {
   KEY: 'aetherion.settings',
   BUTTONS: ['attack-btn', 'skill-0', 'skill-1', 'skill-2', 'dodge-btn', 'jump-btn', 'parry-btn', 'cancel-zone'],
   SIZES: [0.8, 0.9, 1, 1.15, 1.3], FADES: [0.45, 0.65, 0.85, 1],
-  DEFAULTS: { size: 1, fade: 1, shake: true, numbers: true, map: true, debug: false, fingers: false },
+  DEFAULTS: { size: 1, fade: 1, shake: true, numbers: true, map: true, debug: false, fingers: false, mute: false, music: 0.5, sfx: 0.7 },
 
   init() {
     let stored = {};
@@ -48,29 +48,33 @@ Aether.settings = {
         <small>Click a key, then press the new one. Mouse buttons work too. Esc cancels. Arrow keys always move.</small>
         <div class="keys">${K.ACTIONS.map(([id, label]) => `<div class="row-line"><b>${label}</b>${button('key:' + id, K.waiting === id ? 'Press...' : K.label(id), K.waiting === id)}</div>`).join('')}</div>
         ${row('Default keys', button('keys-reset', 'Reset keys'))}</div>`;
-    return keys + `<div class="detail"><b>Touch controls</b>
+    const volume = (k, label) => row(`${label} ${Math.round(d[k] * 100)}%`, button(k + '-down', 'Quieter') + button(k + '-up', 'Louder'));
+    const full = document.documentElement.requestFullscreen ? row('Full screen', button('full', document.fullscreenElement ? 'Leave' : 'Enter')) : '';
+    return `<div class="detail"><b>Sound</b>${toggle('mute', 'Mute all')}${volume('music', 'Music')}${volume('sfx', 'Effects')}</div>` + keys + `<div class="detail"><b>Touch controls</b>
         ${row('Move buttons', button('layout', 'Edit layout'))}
         ${row(`Button size ${Math.round(d.size * 100)}%`, button('smaller', 'Smaller') + button('bigger', 'Bigger'))}
         ${row(`Button visibility ${Math.round(d.fade * 100)}%`, button('dimmer', 'Fainter') + button('brighter', 'Stronger'))}
         ${row('Default controls', button('reset', 'Reset'))}
         <small>The two sticks appear wherever your thumbs touch, so they do not need moving.</small></div>
       <div class="detail"><b>Display</b>
-        ${toggle('shake', 'Screen shake')}${toggle('numbers', 'Damage numbers')}${toggle('map', 'Minimap and quest box')}</div>
+        ${full}${toggle('shake', 'Screen shake')}${toggle('numbers', 'Damage numbers')}${toggle('map', 'Minimap and quest box')}</div>
       <div class="detail"><b>Testing</b>
-        ${toggle('debug', 'Collision boxes and FPS')}${toggle('fingers', 'Show fingers detected')}
-        <small>There is no sound yet, so there are no volume settings.</small></div>`;
+        ${toggle('debug', 'Collision boxes and FPS')}${toggle('fingers', 'Show fingers detected')}</div>`;
   },
 
   change(key) {
     const d = this.data, step = (list, value, by) => list[Math.max(0, Math.min(list.length - 1, list.indexOf(value) + by))];
     if (key === 'layout') return this.edit();
+    if (key === 'full') { (document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen()).catch(() => {}); return; }
+    const vol = key.match(/^(music|sfx)-(up|down)$/);
+    if (vol) { d[vol[1]] = Math.round(Math.max(0, Math.min(1, d[vol[1]] + (vol[2] === 'up' ? 0.1 : -0.1))) * 10) / 10; this.store(); Aether.audio.volumes(); Aether.audio.play('loot'); return; }
     if (key.startsWith('key:')) { Aether.keys.waiting = key.slice(4); return; }
     if (key === 'keys-reset') { Aether.keys.reset(); return; }
     if (key === 'smaller' || key === 'bigger') d.size = step(this.SIZES, d.size, key === 'bigger' ? 1 : -1);
     else if (key === 'dimmer' || key === 'brighter') d.fade = step(this.FADES, d.fade, key === 'brighter' ? 1 : -1);
     else if (key === 'reset') { d.layout = {}; d.size = 1; d.fade = 1; }
     else if (key in this.DEFAULTS) d[key] = !d[key];
-    this.store(); this.apply();
+    this.store(); this.apply(); Aether.audio.volumes();
   },
 
   // Drag buttons around. A sheet over the game catches the finger, so nothing fires.
@@ -97,8 +101,8 @@ Aether.settings = {
           return e.clientX >= r.left && e.clientX <= r.right && e.clientY >= r.top && e.clientY <= r.bottom;
         });
         if (!b) return;
-        const style = getComputedStyle(b);
-        held = { b, id: e.pointerId, x: e.clientX, y: e.clientY, r: parseFloat(style.getPropertyValue('--r')), bottom: parseFloat(style.getPropertyValue('--b')) };
+        const box = b.getBoundingClientRect();
+        held = { b, id: e.pointerId, x: e.clientX, y: e.clientY, r: innerWidth - box.right, bottom: innerHeight - box.bottom };
       },
       move: e => {
         if (!held || e.pointerId !== held.id) return;

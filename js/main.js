@@ -12,7 +12,7 @@
   const labels = document.getElementById('labels'), lg = labels.getContext('2d');
   const view = { width: 0, height: 0, cssScale: 1, art: 2 };
   const isTouch = window.matchMedia('(pointer: coarse)').matches;
-  let map = null, sweeper = null, near = null;
+  let map = null, sweeper = null, near = null, stride = 0;
   let character = null; // set after logging in; the game waits until then
   const player = new Aether.Player(0, 0, Aether.defaultAppearance);
 
@@ -37,16 +37,18 @@
   }
 
   // Change to another map. from = the side you arrive on.
-  function loadMap(id, from) {
+  function loadMap(id, from, spot) {
     map = Aether.buildMap(id);
     combat.load(map); monsters.load(map); hud.setMap(map);
+    if (from || spot) Aether.audio.play('door');
     sweeper = id === 'linden' ? new Aether.Sweeper(43 * C.TILE, 18.5 * C.TILE) : null;
-    const at = from ? map.entry(from) : map.spawn, hp = player.hp, stamina = player.stamina;
+    const at = spot || (from ? map.entry(from) : map.spawn), hp = player.hp, stamina = player.stamina;
     player.reset(at.x, at.y);
     player.hp = hp; player.stamina = stamina;
     controls.released = [];
     camera.follow(player, view, map, 0, true);
     near = null; talkButton.hidden = true;
+    if (map.def.dungeon) journal.toast(map.pull ? map.name + ': wake the two rune stones to open the last door.' : map.name);
     net.goTo(id);
     journal.visit(id);
     Aether.debug.map = map;
@@ -68,7 +70,7 @@
   function revive() {
     loadMap(Aether.progress.data.inn);
     const host = map.npcs.find(n => n.inn);
-    if (host && map.id !== 'linden') player.reset(host.x, host.y + 18); else player.reset(map.spawn.x, map.spawn.y);
+    if (host && map.id !== 'linden' && !map.def.indoor) player.reset(host.x, host.y + 18); else player.reset(map.spawn.x, map.spawn.y);
     Aether.combat.mp = Aether.combat.MAX_MP;
     Aether.save.mark(true);
     death.hidden = true;
@@ -91,12 +93,21 @@
     if (input.dodgeQueued) { player.startDodge(move); input.dodgeQueued = false; }
     if (input.jumpQueued) { player.startJump(); input.jumpQueued = false; }
     const held = controls.facing();
+    if ((move.x || move.y) && !player.jumpTime && player.dodgeLeft <= 0) {
+      if ((stride += dt) > 0.28) { stride = 0; const row = map.ground[Math.floor((player.y - 2) / C.TILE)]; if (row) Aether.audio.step(row[Math.floor(player.x / C.TILE)]); }
+    } else stride = 0.2;
     player.update(dt, move, busy ? null : held === null ? aimAngle() : held, map);
-    const exit = player.alive && map.exits.find(e => player.x > e.x && player.x < e.x + e.w && player.y > e.y && player.y < e.y + e.h);
-    if (exit) return loadMap(exit.to, { N: 'S', S: 'N', E: 'W', W: 'E' }[exit.side]);
+    const exit = player.alive && map.exits.find(e => player.x > e.x && player.x < e.x + e.w && player.y > e.y && player.y < e.y + e.h &&
+      (!e.door || move.y * e.door > 0.3)); // doors only open when you walk into them
+    if (exit) {
+      // Going indoors: appear by the inside door. Coming out: in front of the house.
+      if (exit.door) return loadMap(exit.to, null, exit.at);
+      return loadMap(exit.to, { N: 'S', S: 'N', E: 'W', W: 'E' }[exit.side]);
+    }
     if (!busy) controls.update(player, mousePoint());
     monsters.update(dt, player);
     combat.update(dt, player);
+    if (map.updateTraps) map.updateTraps(dt, player);
     if (sweeper) sweeper.update(dt, player);
   }
 
@@ -110,12 +121,17 @@
     if (found === near && talkButton.hidden === !found) return;
     near = found || null;
     talkButton.hidden = !near;
-    if (near) talkButton.textContent = (near.kind ? Aether.gathering.KINDS[near.kind].verb : (near.object ? 'Read ' : 'Talk to ') + near.name) +
+    if (near) talkButton.textContent = (near.kind ? Aether.gathering.KINDS[near.kind].verb : (near.rune !== undefined ? 'Touch ' : near.object ? 'Read ' : 'Talk to ') + near.name) +
       (isTouch ? '' : ' (' + Aether.keys.label('talk') + ')');
   }
   const talk = () => {
     if (!near || Aether.menu.open) return;
-    if (near.kind) Aether.gathering.collect(near); else Aether.dialogue.open(near);
+    if (near.kind) return Aether.gathering.collect(near);
+    if (near.rune === undefined) return Aether.dialogue.open(near);
+    const answer = map.pull(near);
+    journal.toast(answer);
+    Aether.audio.play(answer.includes('grinds') ? 'gate' : 'click');
+    if (!map.solved && answer.includes('grinds open')) { map.solved = true; journal.event('solve', map.id); }
   };
 
   // Text is drawn on a second, full-resolution canvas so it stays sharp.
@@ -147,7 +163,7 @@
     const snap = v => Math.round(v * d) / d;
 
     g.setTransform(1, 0, 0, 1, 0, 0);
-    g.fillStyle = '#16241c';
+    g.fillStyle = map.def.indoor ? '#120c10' : '#16241c';
     g.fillRect(0, 0, canvas.width, canvas.height);
     g.setTransform(d, 0, 0, d, -camX * d, -camY * d);
     g.imageSmoothingEnabled = false;
@@ -168,6 +184,7 @@
     const shake = combat.shake > 0 && Aether.settings.data.shake ? combat.shake * 14 : 0;
     if (shake) g.translate((Math.random() - 0.5) * shake, (Math.random() - 0.5) * shake);
     combat.drawGround(g);
+    if (map.drawTraps) map.drawTraps(g);
     monsters.drawWarnings(g);
     monsters.drawLoot(g);
     if (controls.aim && character) {
@@ -180,6 +197,7 @@
       if (o.dummy) { combat.drawDummy(g, o.dummy); continue; }
       if (o.npc) {
         const n = o.npc;
+        if (n.rune !== undefined) continue;
         if (n.object) g.drawImage(n.image, n.x - 8, n.y - 21, 16, 24);
         else {
           Aether.art.oval(g, '#0004', n.x, n.y - 0.5, 9, 3);
@@ -205,6 +223,8 @@
     }
 
     combat.drawShots(g);
+    monsters.drawBolts(g);
+    if (!map.def.indoor && !map.def.dungeon) Aether.sky.draw(g, map, camX, camY, view, px, py);
 
     if (map.def.dark) { // the mines: light only around you
       const light = g.createRadialGradient(px, py - 10, 40, px, py - 10, 150);
@@ -215,12 +235,18 @@
     lg.setTransform(1, 0, 0, 1, 0, 0); lg.clearRect(0, 0, labels.width, labels.height);
     lg.setTransform(view.ratio, 0, 0, view.ratio, 0, 0);
     for (const npc of map.npcs) {
-      if (Math.hypot(npc.x - px, npc.y - py) > 170) continue;
+      if (npc.rune !== undefined || Math.hypot(npc.x - px, npc.y - py) > 170) continue;
       const mark = journal.marker(npc.id);
       text(npc.name, npc.x, npc.y - (npc.object ? 27 : 44), '#bfe8ff', 11, true);
       if (mark) text(mark, npc.x, npc.y - (npc.object ? 37 : 55), '#ffe14d', 20);
     }
-    for (const o of net.others.values()) if (o.ready) { text(o.name, o.x, o.y - 44 - o.z, '#fff', 11, true); bubble(o.id, o.x, o.y - o.z); }
+    for (const d of map.def.doors || []) { // name over each door, plus "!" if someone inside has news
+      if (Math.hypot(d.x - px, d.y - py) > 110) continue;
+      const mark = journal.marker(d.keeper);
+      text(Aether.maps[d.id].short, d.x, d.y - 62, '#ffe9a8', 11, true);
+      if (mark) text(mark, d.x, d.y - 74, '#ffe14d', 20);
+    }
+    for (const o of net.others.values()) if (o.ready) { text(o.name, o.x, o.y - 44 - o.z, Aether.pvp.here() && !Aether.pvp.friend(o.id) ? '#ff9a8a' : '#fff', 11, true); bubble(o.id, o.x, o.y - o.z); }
     if (character) { text(character.name, px, py - 44 - pz, '#9df59d', 11, true); bubble(net.id, px, py - pz); }
     if (combat.dummies.length) text('Training dummies', 25.4 * C.TILE, 17.2 * C.TILE, '#fff', 11, true);
     let boss = null;
@@ -229,7 +255,7 @@
       const distance = Math.hypot(m.x - px, m.y - py);
       if (m.t.boss && distance < 230) boss = m;
       if (distance > 130) continue;
-      const top = m.y - (m.t.boss ? 82 : m.type === 'spirit' ? 56 : m.type === 'thorn' ? 46 : 34);
+      const top = m.y - (m.t.body ? (m.t.boss ? 40 * m.t.size : 40) : m.t.boss ? 82 : m.type === 'spirit' ? 56 : m.type === 'thorn' ? 46 : 34);
       text(m.t.name + ' · Lv ' + m.t.level, m.x, top, m.t.elite || m.t.unique ? '#ffd34d' : '#fff', 10, true);
       if (m.hp < m.maxHp && !m.t.boss) {
         const sx = (m.x - camX) * view.cssScale, sy = (top - camY) * view.cssScale + 11;
@@ -237,8 +263,11 @@
         lg.fillStyle = '#e4483c'; lg.fillRect(sx - 22, sy + 1, 44 * m.hp / m.maxHp, 4);
       }
     }
+    // the quest box makes room for the boss's health bar
+    document.body.classList.toggle('boss-fight', !!boss);
     if (boss) {
-      const w = Math.min(360, innerWidth * 0.5), x = (innerWidth - w) / 2, y = innerWidth > innerHeight ? 22 : 190;
+      // on a phone held sideways the bar fits between the portrait and the minimap
+      const w = Math.min(360, innerWidth - (innerWidth > innerHeight ? 420 : 40)), x = (innerWidth - w) / 2, y = innerWidth > innerHeight ? 22 : 190;
       lg.fillStyle = '#000c'; lg.fillRect(x - 3, y - 3, w + 6, 16);
       lg.fillStyle = boss.hp < boss.maxHp / 2 ? '#c23cff' : '#d93a48'; lg.fillRect(x, y, w * boss.hp / boss.maxHp, 10);
       lg.font = 'bold 12px system-ui'; lg.textAlign = 'center'; lg.fillStyle = '#fff'; lg.strokeStyle = '#000'; lg.lineWidth = 3;
@@ -300,6 +329,8 @@
     net.update(frameTime);
     if ((slow += frameTime) > 0.5) { // things that don't need to run every frame
       slow = 0;
+      document.getElementById('clock').textContent = Aether.sky.phase() + (Aether.pvp.here() ? ' · PvP' : '');
+      Aether.audio.update(character ? map : null, player);
       if (character) {
         document.getElementById('tracker').textContent = journal.tracker();
         social.updatePresence();
@@ -311,7 +342,7 @@
     requestAnimationFrame(loop);
   }
 
-  Aether.debug = { player, view }; // handy in the browser console
+  Aether.debug = { player, view, go: id => loadMap(id) }; // handy in the browser console
   input.init(canvas);
   Aether.title.draw();
   for (const b of document.querySelectorAll('[data-open]'))
@@ -332,6 +363,7 @@
   const tapOpens = (id, tab) => Aether.pointers.bind(document.getElementById(id), { down() {}, move() {}, up: (e, ok) => ok && character && Aether.menu.show(tab) });
   tapOpens('map-box', 'map'); tapOpens('tracker', 'quests');
   Aether.settings.init();
+  Aether.audio.init();
   Aether.pointers.bind(talkButton, { down() {}, move() {}, up: (e, ok) => ok && talk() });
   window.addEventListener('keydown', e => { if (Aether.keys.is('talk', e.code) && !e.repeat && e.target.tagName !== 'INPUT') talk(); });
   if (isTouch) document.getElementById('hint').textContent = 'Left thumb: move · Right thumb: aim';
@@ -356,7 +388,7 @@
     };
     loadMap(Aether.progress.data.inn);
     const host = map.npcs.find(n => n.inn);
-    if (host && map.id !== 'linden') player.reset(host.x, host.y + 18);
+    if (host && map.id !== 'linden' && !map.def.indoor) player.reset(host.x, host.y + 18);
     net.join(Aether.screens.userId, { name: chosen.name, appearance: Aether.progress.look }, player);
     Aether.debug.map = map;
   });

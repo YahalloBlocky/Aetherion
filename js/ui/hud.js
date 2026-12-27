@@ -28,6 +28,10 @@ Aether.hud = {
   },
 
   draw(player, others) {
+    if (Aether.progress.data) {
+      const weapon = Aether.progress.weaponName() + ' · mastery ' + Aether.progress.masteryLevel();
+      if (weapon !== this.lastWeapon) { this.lastWeapon = weapon; document.getElementById('weapon-tag').textContent = weapon; }
+    }
     const hp = Math.ceil(player.hp);
     if (hp !== this.lastHp || player.maxHp !== this.lastMaxHp) {
       this.lastHp = hp; this.lastMaxHp = player.maxHp;

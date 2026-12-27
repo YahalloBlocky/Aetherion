@@ -42,6 +42,8 @@ Aether.Player = class {
     const type = name === 'parry' ? 'parry' : Aether.weapons[name] ? name : skill && (skill.shape === 'arc' || skill.shape === 'line') && !skill.magic ? this.weaponType : 'cast';
     this.combo = finisher ? 0 : (this.combo || 0) + 1;
     this.action = { type, angle, t: 0, time: type === 'cast' ? 0.35 : type === 'parry' ? 0.22 : skill ? 0.3 : finisher ? 0.28 : 0.18, finisher, flip: this.combo % 2 ? 1 : -1 };
+    // Punches always take turns, finisher included.
+    if (type === 'fists' || type === 'gauntlets') this.action.flip = this.hand = this.hand === 1 ? -1 : 1;
   }
 
   animate(dt) {
@@ -53,6 +55,7 @@ Aether.Player = class {
     this.stamina -= Aether.config.JUMP_COST; this.tired = 0.8;
     this.jumpTime = 0.0001;
     this.jumps++;
+    if (this === Aether.debug.player) Aether.audio.play('jump');
     this.takeOff = { x: this.x, y: this.y };
     return true;
   }
@@ -66,6 +69,7 @@ Aether.Player = class {
     const t = this.jumpTime / C.JUMP_TIME;
     if (t < 1) { this.z = 4 * C.JUMP_HEIGHT * t * (1 - t); return; }
     this.z = 0; this.jumpTime = 0; this.jumpWait = C.JUMP_COOLDOWN;
+    if (this === Aether.debug.player) Aether.audio.play('land');
     this.land(map);
   }
 
@@ -82,6 +86,7 @@ Aether.Player = class {
   startDodge(move) {
     if (this.cooldownLeft > 0 || this.jumpTime || this.stamina < Aether.config.DODGE_COST) return false;
     this.stamina -= Aether.config.DODGE_COST; this.tired = 0.8;
+    if (this === Aether.debug.player) Aether.audio.play('dodge');
     // Dodge where you are moving; if standing still, dodge where you aim.
     const length = Math.hypot(move.x, move.y);
     this.dodgeX = length ? move.x / length : Math.cos(this.aim);
@@ -150,7 +155,8 @@ Aether.Player = class {
     const attacking = a && a.type !== 'cast';
     const anim = z || this.walkDistance ? 'walk' : 'idle';
     const frame = z ? 2 : this.walkDistance ? Math.floor(this.walkDistance / 5.5) % S.WALK : Math.floor(now / 280) % S.IDLE;
-    const image = S.get(this.sheet, facing, anim, frame, attacking);
+    const fists = attacking && (a.type === 'fists' || a.type === 'gauntlets');
+    const image = S.get(this.sheet, facing, anim, frame, fists ? 'both' : attacking);
     const k = a ? Math.min(1, a.t / a.time) : 0;
     let dx = 0, dy = 0;
     if (attacking) { // step into the hit
@@ -184,10 +190,11 @@ Aether.Player = class {
   // The weapon arm during an attack: wind up, swing, follow through.
   drawAttack(g, x, y, k) {
     const S = Aether.sprites, a = this.action, col = S.colors(this.look);
+    if (a.type === 'fists' || a.type === 'gauntlets') return this.drawPunch(g, x, y, k);
     const type = a.type === 'parry' ? this.weaponType : a.type;
     const sx = x + (this.facing === 'left' ? -1 : this.facing === 'right' ? 1 : this.facing === 'up' ? -5 : 5), sy = y - 16;
     const stab = type === 'spear' || type === 'daggers' || type === 'fists' || type === 'gauntlets';
-    const shoot = type === 'bow' || type === 'staff';
+    const shoot = ['bow', 'staff', 'crossbow', 'spellbook'].includes(type);
     const ease = t => 1 - (1 - t) ** 3;
     let angle = a.angle, reach = 6, start = null;
     if (a.type === 'parry') angle = a.angle - 1.25;
@@ -220,6 +227,30 @@ Aether.Player = class {
       for (const off of [-3, 3]) { const px = -Math.sin(angle) * off, py = Math.cos(angle) * off; g.beginPath(); g.moveTo(hx + px, hy + py); g.lineTo(hx + px + Math.cos(angle) * 18, hy + py + Math.sin(angle) * 18); g.stroke(); }
       g.restore();
     }
+  }
+
+  // Left, right, left: one fist strikes while the other guards.
+  drawPunch(g, x, y, k) {
+    const S = Aether.sprites, a = this.action, col = S.colors(this.look), mitts = a.type === 'gauntlets';
+    const side = this.facing === 'left' || this.facing === 'right';
+    const out = Math.sin(Math.min(1, k * 1.3) * Math.PI); // out and back
+    const cos = Math.cos(a.angle), sin = Math.sin(a.angle);
+    const arm = hand => {
+      const punching = hand === a.flip;
+      const sx = x + (side ? hand * 1.5 : hand * (this.facing === 'up' ? 10 : 7.5)), sy = y - 16 + (side ? hand * 1.2 : 0);
+      const reach = punching ? 5 + out * 13 : 4;
+      const hx = sx + cos * reach - (punching || side ? 0 : hand * 1.5), hy = sy + sin * reach + (punching ? 0 : 2);
+      S.limb(g, sx, sy, hx, hy, 3, col.sleeve);
+      if (mitts) { S.ball(g, hx, hy, 3.4, 3.3, "#c9d1e3"); S.ball(g, hx - 0.8, hy - 0.8, 0.8, 0.7, '#fff', 0); }
+      else S.ball(g, hx, hy, 2, 2, this.look.skin, 0.9);
+      if (punching && out > 0.5) { // impact streaks
+        g.save(); g.globalCompositeOperation = 'lighter'; g.globalAlpha = out; g.strokeStyle = Aether.weapons[a.type].color; g.lineWidth = 1.2;
+        for (const off of [-3.5, 0, 3.5]) { const px = -sin * off, py = cos * off; g.beginPath(); g.moveTo(hx + px - cos * 9, hy + py - sin * 9); g.lineTo(hx + px - cos * 3, hy + py - sin * 3); g.stroke(); }
+        g.beginPath(); g.arc(hx + cos * 2, hy + sin * 2, 3 + out * 2.5, a.angle - 1.1, a.angle + 1.1); g.stroke();
+        g.restore();
+      }
+    };
+    arm(-a.flip); arm(a.flip); // the punching arm on top
   }
 
   // A glowing rune circle under the caster.

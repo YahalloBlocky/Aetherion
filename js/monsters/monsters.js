@@ -3,18 +3,22 @@
 // so dodging never suffers from internet delay.
 Aether.monsters = {
   STATES: ['idle', 'wander', 'chase', 'windup', 'strike', 'recover', 'return', 'dead'],
-  list: [], loot: [],
+  list: [], loot: [], bolts: [],
 
   load(map) {
     this.map = map;
-    this.loot = [];
-    this.list = (map.def.spawns || []).map(([type, x, y], i) => {
+    this.loot = []; this.bolts = [];
+    // Night creatures are always in the list (so every player counts the same), and sleep by day.
+    const all = [...(map.def.spawns || []), ...(map.def.night || []).map(s => [...s, true])];
+    this.list = all.map(([type, x, y, nocturnal], i) => {
       const t = Aether.monsterTypes[type];
-      const m = { i, type, t, r: t.r, defense: t.defense, maxHp: t.hp, homeX: x * 16 + 8, homeY: y * 16 + 8 };
+      const m = { i, type, t, nocturnal: !!nocturnal, r: t.r, defense: t.defense, maxHp: t.hp, homeX: x * 16 + 8, homeY: y * 16 + 8 };
       this.spawn(m);
+      if (this.asleep(m)) { m.state = 'dead'; m.down = 0; }
       return m;
     });
   },
+  asleep(m) { return m.nocturnal && !!Aether.sky && !Aether.sky.isNight(); },
 
   spawn(m) {
     Object.assign(m, { x: m.homeX, y: m.homeY, hp: m.maxHp, hurt: 0, down: 0, state: 'idle', timer: 1, angle: 1.57,
@@ -30,13 +34,19 @@ Aether.monsters = {
   apply(m, amount) {
     if (m.state === 'dead') return;
     m.hp -= amount; m.angry = true; m.hurt = 0.15;
+    if (m.t.pack) for (const other of this.list) // call the rest of the pack
+      if (other !== m && other.type === m.type && other.state !== 'dead' && Math.hypot(other.x - m.x, other.y - m.y) < 110) other.angry = true;
     if (m.hp <= 0) this.die(m);
   },
   die(m) {
     m.state = 'dead'; m.hp = 0;
-    m.down = m.t.boss ? 120 : m.t.elite || m.t.unique ? 60 : 14;
+    if (m.mine) Aether.audio.play('kill');
+    if (m.t.boss && m.mine) Aether.audio.fanfare('victory', 8);
+    m.down = this.respawnTime(m);
     this.reward(m);
   },
+
+  respawnTime(m) { return m.t.boss ? 120 : m.t.elite || m.t.unique ? 60 : 14; },
 
   // Everyone who helped (or is in your party and nearby) gets EXP and their own loot.
   reward(m) {
@@ -73,6 +83,7 @@ Aether.monsters = {
 
   update(dt, player) {
     const host = Aether.multiplayer.isHost();
+    this.updateBolts(dt, player);
     const targets = [player, ...Aether.multiplayer.others.values()].filter(p => p.alive !== false && (p === player || p.ready));
     for (const m of this.list) {
       if (host) this.think(m, dt, targets);
@@ -90,6 +101,7 @@ Aether.monsters = {
       l.life -= dt;
       if (player.alive && Math.hypot(l.x - player.x, l.y - player.y) < 12) {
         l.life = 0;
+        Aether.audio.play('loot');
         Aether.progress.add(l.name, l.amount);
         const item = Aether.items[l.name];
         Aether.combat.float(l.x, l.y - 14, '+' + l.amount + ' ' + (item ? item.name : 'Gold'), item ? Aether.RARITY[item.rarity] : '#ffd34d');
@@ -98,12 +110,33 @@ Aether.monsters = {
     this.loot = this.loot.filter(l => l.life > 0);
   },
 
+  // Arrows, spit and spells in the air. Each player checks their own.
+  updateBolts(dt, p) {
+    for (const b of this.bolts) {
+      b.life -= dt;
+      b.x += Math.cos(b.angle) * b.a.speed * dt; b.y += Math.sin(b.angle) * b.a.speed * dt;
+      if (this.map.isBlocked(b.x - 1, b.y - 2, b.x + 1, b.y, true)) b.life = 0;
+      if (b.life > 0 && p.alive && Math.hypot(p.x - b.x, p.y - b.y) < b.a.width / 2 + 5) { b.life = 0; this.hitPlayer(b.m, p, b.a); }
+    }
+    this.bolts = this.bolts.filter(b => b.life > 0);
+  },
+  drawBolts(g) {
+    const { oval } = Aether.art;
+    for (const b of this.bolts) {
+      const color = b.a.magic ? '#b05cff' : '#ffb03a';
+      for (let i = 3; i > 0; i--) oval(g, color + '55', b.x - Math.cos(b.angle) * i * 5, b.y - 10 - Math.sin(b.angle) * i * 5, b.a.width / 2 - i, b.a.width / 2 - i);
+      oval(g, '#1b1420', b.x, b.y - 10, b.a.width / 2 + 1, b.a.width / 2 + 1); oval(g, color, b.x, b.y - 10, b.a.width / 2, b.a.width / 2); oval(g, '#fff', b.x, b.y - 10, 2, 2);
+    }
+  },
+
   // Did the current attack hit YOU?
   react(m, dt, p) {
     const a = m.t.attacks[m.attack] || m.t.attacks[0];
     if (m.seq !== m.seen) {
       m.seen = m.seq;
-      if (a.shape === 'charge') m.armed = a.range / a.speed + 0.15;
+      if (Math.hypot(p.x - m.x, p.y - m.y) < 180) Aether.audio.play(a.magic || a.shape === 'bolt' ? 'spell' : 'warn', 0.15);
+      if (a.shape === 'bolt') this.bolts.push({ m, a, x: m.x, y: m.y, angle: m.angle, life: a.range / a.speed });
+      else if (a.shape === 'charge') m.armed = a.range / a.speed + 0.15;
       else {
         const cx = a.shape === 'meteor' ? m.tx : m.x, cy = a.shape === 'meteor' ? m.ty : m.y;
         const dx = p.x - cx, dy = p.y - cy, d = Math.hypot(dx, dy);
@@ -126,10 +159,10 @@ Aether.monsters = {
     if (a.shape === 'ring' && p.z >= 5) return combat.reward(p, 'Clean jump!');
     if (p.dodgeLeft > 0) return combat.reward(p, 'Perfect dodge!');
     // Swings and charges can be parried. Ground waves and falling magic cannot.
-    if (combat.parry > 0 && (a.shape === 'swing' || a.shape === 'charge')) return combat.parried(p);
+    if (combat.parry > 0 && (a.shape === 'swing' || a.shape === 'charge' || a.shape === 'bolt')) return combat.parried(p);
     m.hitMe = true;
     combat.hurtPlayer(p, a.damage, a.magic);
-    if (m.t.boss && !p.alive && !Aether.progress.data.mark) {
+    if (m.type === 'dragon' && !p.alive && !Aether.progress.data.mark) {
       Aether.progress.data.mark = true; Aether.progress.changed(true);
       Aether.journal.toast('Cursed with the Voidmark: -10% HP, +12% damage.\nDefeat Vharzul to lift it.');
     }
@@ -137,7 +170,8 @@ Aether.monsters = {
 
   think(m, dt, targets) {
     const t = m.t;
-    if (m.state === 'dead') { if ((m.down -= dt) <= 0) this.spawn(m); return; }
+    if (m.state === 'dead') { if ((m.down -= dt) <= 0 && !this.asleep(m)) this.spawn(m); return; }
+    if (this.asleep(m) && m.state !== 'chase' && m.state !== 'windup' && m.state !== 'strike') { m.state = 'dead'; m.down = 0; return; } // dawn
     m.hurt = Math.max(0, m.hurt - dt);
     m.timer -= dt;
     let p = null, distance = Infinity;
@@ -162,18 +196,20 @@ Aether.monsters = {
       }
       if (m.state === 'wander') this.move(m, Math.cos(m.angle) * t.speed * 0.4 * dt, Math.sin(m.angle) * t.speed * 0.4 * dt);
     } else if (m.state === 'chase') {
-      const flee = t.behavior === 'passive' && !t.unique && m.hp < m.maxHp * 0.25;
+      const flee = !t.unique && (t.coward || t.behavior === 'passive') && m.hp < m.maxHp * (t.coward ? 0.6 : 0.25);
       // Once you have hit it, a monster stays in the fight much longer.
       const leash = m.angry ? 520 : 260, reach = m.angry ? 320 : 230;
       if (!p || fromHome > leash || distance > reach) { m.state = 'return'; m.angry = false; return; }
       if (flee) { this.walkTo(m, m.x * 2 - p.x, m.y * 2 - p.y, t.speed * 1.3, dt); return; }
-      const usable = t.attacks.map((a, i) => i).filter(i => distance < t.attacks[i].range * 0.9 + 6);
+      // Bosses keep some attacks back until they are badly hurt.
+      const usable = t.attacks.map((a, i) => i).filter(i => distance < t.attacks[i].range * 0.9 + 6 && (t.later === undefined || i < t.later || enraged));
       if (usable.length && m.timer <= 0) {
         m.attack = usable[Math.floor(Math.random() * usable.length)];
         m.state = 'windup'; m.timer = t.attacks[m.attack].windup * (enraged ? 0.75 : 1);
         m.angle = Math.atan2(p.y - m.y, p.x - m.x); // locked now, so you can get out of the way
         m.tx = p.x; m.ty = p.y;
-      } else if (distance > t.r + 10) this.walkTo(m, p.x, p.y, t.speed, dt);
+      } else if (t.kite && distance < 62) this.walkTo(m, m.x * 2 - p.x, m.y * 2 - p.y, t.speed, dt); // shooters back away
+      else if (distance > (t.kite ? 95 : t.r + 10)) this.walkTo(m, p.x, p.y, t.speed, dt);
     } else if (m.state === 'windup') {
       if (m.timer > 0) return;
       const a = t.attacks[m.attack];
@@ -215,7 +251,7 @@ Aether.monsters = {
       if (hp < m.hp) m.hurt = 0.15;
       Object.assign(m, { netX: x, netY: y, hp, state: this.STATES[state] || 'idle', attack, angle: angle / 100, seq, tx, ty, synced: true });
       if (m.state !== was || Math.abs(m.timer - timer / 10) > 0.3) m.timer = timer / 10;
-      if (m.state === 'dead' && was !== 'dead') this.reward(m);
+      if (m.state === 'dead' && was !== 'dead') { m.down = this.respawnTime(m); if (hp <= 0) this.reward(m); }
     });
   },
 
@@ -223,14 +259,15 @@ Aether.monsters = {
   drawWarnings(g) {
     for (const m of this.list) {
       if (m.state !== 'windup') continue;
-      const a = m.t.attacks[m.attack], done = Math.max(0, Math.min(1, 1 - m.timer / a.windup));
-      const canParry = a.shape === 'swing' || a.shape === 'charge'; // gold edge = parryable
+      const a = m.t.attacks[m.attack] || m.t.attacks[0], done = Math.max(0, Math.min(1, 1 - m.timer / a.windup));
+      const canParry = a.shape === 'swing' || a.shape === 'charge' || a.shape === 'bolt'; // gold edge = parryable
       g.save(); g.fillStyle = g.strokeStyle = a.magic ? '#b05cff' : '#ff3b30';
       if (a.shape === 'meteor') g.translate(m.tx, m.ty - 2); else g.translate(m.x, m.y - 2);
       const shape = size => {
         g.beginPath();
         if (a.shape === 'ring') g.arc(0, 0, a.range * size, 0, 6.29);
         else if (a.shape === 'meteor') g.arc(0, 0, a.radius * size, 0, 6.29);
+        else if (a.shape === 'bolt') { g.rotate(m.angle); g.rect(0, -a.width / 2 - 8, a.range * size, a.width); g.rotate(-m.angle); }
         else if (a.shape === 'swing') { g.moveTo(0, 0); g.arc(0, 0, a.range * size, m.angle - a.arc / 2, m.angle + a.arc / 2); g.closePath(); }
         else { g.rotate(m.angle); g.rect(0, -a.width / 2, a.range * size, a.width); g.rotate(-m.angle); }
       };
@@ -258,10 +295,13 @@ Aether.monsters = {
     const O = (c, x, y, rx, ry) => oval(g, tint(c), x, y, rx, ry);
     const R = (c, x, y, w, h) => rect(g, tint(c), x, y, w, h);
     const ball = (c, light, x, y, rx, ry) => { oval(g, ink, x, y, rx + 1, ry + 1); O(c, x, y, rx, ry); O(light, x - rx * 0.3, y - ry * 0.35, rx * 0.45, ry * 0.4); };
+    const size = m.t.size || 1;
     oval(g, '#0004', m.x, m.y - 1, m.r + 1, m.r * 0.32);
-    g.save(); g.translate(Math.round(m.x * 2) / 2, Math.round(m.y * 2) / 2); g.scale(flip, 1);
+    g.save(); g.translate(Math.round(m.x * 2) / 2, Math.round(m.y * 2) / 2); g.scale(flip * size, size);
     const bob = Math.round(Math.sin(t * 4) * 2) / 2;
-    if (m.type === 'slime') {
+    if (m.t.ambush && (m.state === 'idle' || m.state === 'wander')) g.globalAlpha = 0.3; // half hidden until it strikes
+    if (m.t.body) Aether.bodies.draw(g, m, t, bob);
+    else if (m.type === 'slime') {
       const s = m.state === 'windup' ? 2 : bob * 0.6;
       ball('#3fa9ee', '#8fd8ff', 0, -7 + s / 2, 9 + s / 2, 8 - s / 2);
       O('#2b86d0', 0, -2.5, 8, 2); R('#e6f7ff', -5, -11 + s, 2, 3); R('#e6f7ff', -3, -13 + s, 1.5, 1.5);
