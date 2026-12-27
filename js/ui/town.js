@@ -8,7 +8,7 @@ Object.assign(Aether.panel, {
     const place = active ? J.place(id) : '';
     const next = !active ? '' : J.ready(id) ? `Return to ${(Aether.npcs[q.turnIn] || {}).name}` : 'Go to';
     const followed = Aether.settings.data.track === id;
-    return `<div class="detail"><b>${q.title}</b><small>${q.category} quest ${progress}</small><span>${q.desc}</span><small>Reward: ${reward}</small>
+    return `<div class="detail"><b>${q.title}</b><small>${q.act ? 'Act ' + q.act : q.category + ' quest'} ${progress}${active && q.recommended > 1 ? ' · suggested Lv ' + q.recommended : ''}</small><span>${q.desc}</span><small>Reward: ${reward}</small>
       ${active && place ? `<small class="up">${next}${J.ready(id) ? ' in ' : ': '}${place}</small>` : ''}
       ${active ? `<div class="chips">${this.button('track', id, followed ? 'Following' : 'Follow', followed ? 'class="on"' : '')}</div>` : ''}
       ${action ? this.button(action, id, action === 'accept' ? 'Accept' : 'Complete quest') : ''}</div>`;

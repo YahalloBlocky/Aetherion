@@ -105,7 +105,7 @@ Aether.panel = {
         `class="slot${id === this.selected ? ' on' : ''}" style="border-color:${Aether.RARITY[i.rarity]}" title="${i.name}"`); }).join('') +
       '<span class="slot empty"></span>'.repeat(Math.max(0, 24 - ids.length));
     const side = this.selected ? this.detail(Aether.items[this.selected]) : '<div class="detail"><span>Tap an item to see it.</span></div>';
-    return html + `<div class="bag"><div><div class="slots">${slots}</div><p class="gold">● ${P.data.gold} gold</p></div>${side}</div>`;
+    return html + `<div class="bag"><div><div class="slots">${slots}</div><p class="gold">● ${P.data.gold} gold · Gear ${Aether.extras.gearCount()}/${Aether.extras.GEAR_LIMIT}</p></div>${side}</div>`;
   },
 
   detail(item) {

@@ -6,7 +6,7 @@ Aether.keys = {
   ACTIONS: [
     ['up', 'Move up', 'KeyW'], ['down', 'Move down', 'KeyS'], ['left', 'Move left', 'KeyA'], ['right', 'Move right', 'KeyD'],
     ['walk', 'Walk slowly', 'ShiftLeft'], ['attack', 'Attack', 'Mouse0'], ['skill1', 'Skill 1', 'Digit1'], ['skill2', 'Skill 2', 'Digit2'],
-    ['skill3', 'Skill 3', 'Digit3'], ['parry', 'Parry / block', 'KeyQ'], ['dodge', 'Dodge', 'Space'], ['jump', 'Jump', 'KeyF'],
+    ['skill3', 'Skill 3', 'Digit3'], ['parry', 'Parry / block', 'KeyQ'], ['dodge', 'Dodge', 'Space'], ['jump', 'Jump', 'KeyF'], ['potion', 'Drink potion', 'KeyR'],
     ['talk', 'Talk', 'KeyE'], ['chat', 'Chat', 'Enter'], ['status', 'Status', 'KeyC'], ['inventory', 'Inventory', 'KeyI'],
     ['equipment', 'Equipment', 'KeyG'], ['skills', 'Skills', 'KeyK'], ['quests', 'Quests', 'KeyJ'], ['map', 'World map', 'KeyM'],
     ['bestiary', 'Bestiary', 'KeyB'], ['social', 'Social', 'KeyO'], ['settings', 'Settings', 'KeyP']

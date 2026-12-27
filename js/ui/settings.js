@@ -1,9 +1,9 @@
 // Settings: saved in this browser, because button layout depends on the device.
 Aether.settings = {
   KEY: 'aetherion.settings',
-  BUTTONS: ['attack-btn', 'skill-0', 'skill-1', 'skill-2', 'dodge-btn', 'jump-btn', 'parry-btn', 'cancel-zone'],
+  BUTTONS: ['attack-btn', 'skill-0', 'skill-1', 'skill-2', 'dodge-btn', 'jump-btn', 'parry-btn', 'potion-btn', 'cancel-zone'],
   SIZES: [0.8, 0.9, 1, 1.15, 1.3], FADES: [0.45, 0.65, 0.85, 1],
-  DEFAULTS: { size: 1, fade: 1, shake: true, numbers: true, map: true, debug: false, fingers: false, mute: false, music: 0.5, sfx: 0.7 },
+  DEFAULTS: { size: 1, fade: 1, shake: true, numbers: true, map: true, debug: false, fingers: false, mute: false, music: 0.5, sfx: 0.7, master: 1 },
 
   init() {
     let stored = {};
@@ -50,7 +50,7 @@ Aether.settings = {
         ${row('Default keys', button('keys-reset', 'Reset keys'))}</div>`;
     const volume = (k, label) => row(`${label} ${Math.round(d[k] * 100)}%`, button(k + '-down', 'Quieter') + button(k + '-up', 'Louder'));
     const full = document.documentElement.requestFullscreen ? row('Full screen', button('full', document.fullscreenElement ? 'Leave' : 'Enter')) : '';
-    return `<div class="detail"><b>Sound</b>${toggle('mute', 'Mute all')}${volume('music', 'Music')}${volume('sfx', 'Effects')}</div>` + keys + `<div class="detail"><b>Touch controls</b>
+    return `<div class="detail"><b>Sound</b>${toggle('mute', 'Mute all')}${volume('master', 'Master')}${volume('music', 'Music')}${volume('sfx', 'Effects')}</div>` + keys + `<div class="detail"><b>Touch controls</b>
         ${row('Move buttons', button('layout', 'Edit layout'))}
         ${row(`Button size ${Math.round(d.size * 100)}%`, button('smaller', 'Smaller') + button('bigger', 'Bigger'))}
         ${row(`Button visibility ${Math.round(d.fade * 100)}%`, button('dimmer', 'Fainter') + button('brighter', 'Stronger'))}
@@ -66,7 +66,7 @@ Aether.settings = {
     const d = this.data, step = (list, value, by) => list[Math.max(0, Math.min(list.length - 1, list.indexOf(value) + by))];
     if (key === 'layout') return this.edit();
     if (key === 'full') { (document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen()).catch(() => {}); return; }
-    const vol = key.match(/^(music|sfx)-(up|down)$/);
+    const vol = key.match(/^(master|music|sfx)-(up|down)$/);
     if (vol) { d[vol[1]] = Math.round(Math.max(0, Math.min(1, d[vol[1]] + (vol[2] === 'up' ? 0.1 : -0.1))) * 10) / 10; this.store(); Aether.audio.volumes(); Aether.audio.play('loot'); return; }
     if (key.startsWith('key:')) { Aether.keys.waiting = key.slice(4); return; }
     if (key === 'keys-reset') { Aether.keys.reset(); return; }

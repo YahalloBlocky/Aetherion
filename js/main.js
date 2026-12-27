@@ -109,6 +109,7 @@
     combat.update(dt, player);
     if (map.updateTraps) map.updateTraps(dt, player);
     if (sweeper) sweeper.update(dt, player);
+    Aether.activities.update(dt, map, player, talkButton);
   }
 
   // Show a button when someone, or something to collect, is close.
@@ -116,16 +117,19 @@
     let found = null;
     if (character && player.alive && !Aether.menu.open) {
       found = map.npcs.find(n => Math.hypot(n.x - player.x, n.y - player.y) < 28) ||
-        map.nodes.find(n => Math.hypot(n.x - player.x, n.y - player.y) < 24 && Aether.gathering.ready(n));
+        map.nodes.find(n => Math.hypot(n.x - player.x, n.y - player.y) < 24 && Aether.gathering.ready(n)) ||
+        (Aether.activities.fishing || Aether.activities.canFish(map, player) ? Aether.activities.FISH : null);
     }
     if (found === near && talkButton.hidden === !found) return;
     near = found || null;
+    talkButton.dataset.fish = near && near.fish ? '1' : '';
     talkButton.hidden = !near;
-    if (near) talkButton.textContent = (near.kind ? Aether.gathering.KINDS[near.kind].verb : (near.rune !== undefined ? 'Touch ' : near.object ? 'Read ' : 'Talk to ') + near.name) +
+    if (near) talkButton.textContent = (near.fish ? 'Fish' : near.kind ? Aether.gathering.KINDS[near.kind].verb : (near.rune !== undefined ? 'Touch ' : near.object ? 'Read ' : 'Talk to ') + near.name) +
       (isTouch ? '' : ' (' + Aether.keys.label('talk') + ')');
   }
   const talk = () => {
     if (!near || Aether.menu.open) return;
+    if (near.fish) return Aether.activities.fish();
     if (near.kind) return Aether.gathering.collect(near);
     if (near.rune === undefined) return Aether.dialogue.open(near);
     const answer = map.pull(near);
@@ -201,7 +205,7 @@
         if (n.object) g.drawImage(n.image, n.x - 8, n.y - 21, 16, 24);
         else {
           Aether.art.oval(g, '#0004', n.x, n.y - 0.5, 9, 3);
-          Aether.sprites.place(g, Aether.sprites.get(n.sheet, 'down', 'idle', Math.floor(performance.now() / 320 + n.x) % 4), n.x, n.y);
+          Aether.sprites.place(g, Aether.sprites.get(n.sheet, n.walking ? n.facing : 'down', n.walking ? 'walk' : 'idle', Math.floor(performance.now() / (n.walking ? 170 : 320) + n.x) % 4), n.x, n.y);
         }
         continue;
       }
@@ -338,6 +342,7 @@
       }
     }
     findNear();
+    if (character && map.id === 'sanctuary' && !paused && journal.state('sanctuary') === 'active' && Aether.monsters.list.some(m => m.t.boss && Math.hypot(m.x - player.x, m.y - player.y) < 200)) Aether.scenes.once('sanctuary');
     draw(paused ? 1 : waiting / C.STEP, frameTime);
     requestAnimationFrame(loop);
   }
@@ -364,7 +369,10 @@
   tapOpens('map-box', 'map'); tapOpens('tracker', 'quests');
   Aether.settings.init();
   Aether.audio.init();
+  Aether.extras.init();
   Aether.pointers.bind(talkButton, { down() {}, move() {}, up: (e, ok) => ok && talk() });
+  Aether.pointers.bind(document.getElementById('potion-btn'), { down: () => character && Aether.progress.quickPotion(), move() {}, up() {} });
+  window.addEventListener('keydown', e => { if (Aether.keys.is('potion', e.code) && !e.repeat && e.target.tagName !== 'INPUT' && document.body.classList.contains('playing')) Aether.progress.quickPotion(); });
   window.addEventListener('keydown', e => { if (Aether.keys.is('talk', e.code) && !e.repeat && e.target.tagName !== 'INPUT') talk(); });
   if (isTouch) document.getElementById('hint').textContent = 'Left thumb: move · Right thumb: aim';
   Aether.keys.refresh();
@@ -389,6 +397,7 @@
     loadMap(Aether.progress.data.inn);
     const host = map.npcs.find(n => n.inn);
     if (host && map.id !== 'linden' && !map.def.indoor) player.reset(host.x, host.y + 18);
+    Aether.scenes.once(Aether.journal.state('arrival') === 'none' ? 'intro' : '-');
     net.join(Aether.screens.userId, { name: chosen.name, appearance: Aether.progress.look }, player);
     Aether.debug.map = map;
   });

@@ -29,7 +29,7 @@ Aether.audio = {
 
   volumes() {
     if (!this.ctx) return;
-    const d = Aether.settings.data, mute = d.mute ? 0 : 1, t = this.ctx.currentTime;
+    const d = Aether.settings.data, mute = d.mute ? 0 : (d.master ?? 1), t = this.ctx.currentTime;
     this.sfxOut.gain.setTargetAtTime(mute * (d.sfx ?? 0.7), t, 0.05);
     this.musicOut.gain.setTargetAtTime(mute * (d.music ?? 0.5) * 0.55, t, 0.3);
     this.airOut.gain.setTargetAtTime(mute * (d.sfx ?? 0.7) * 0.5, t, 0.3);

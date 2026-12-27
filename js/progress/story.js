@@ -47,8 +47,8 @@
     ['I am ready for the Sanctuary.', ['My grandmothers swore never to say it. They swore because they were ashamed.', 'It held the door alone while the others left, and we cut its name out. Go and let it be angry. Then decide what we owe it.'], 'Whatever you decide, decide it kindly.', 'South of Ashenford, past the sealed door.', 'It is over. It asked to be remembered.', 'Then it is your choice. Do we carve the name again, or let it rest without one?'],
     { quest: 'star', level: 44 });
   W.sanctuary.choice = [
-    { label: 'Carve the name. It was owed.', thanks: 'Vaelun. There. My mouth remembers it. All five stones are warm tonight.', items: { nameless_shard: 1 } },
-    { label: 'Let it rest, unnamed.', thanks: 'Then we will leave a fifth lamp burning, and say nothing, and mean it kindly this time.', items: { elixir: 5 } }
+    { label: 'Carve the name. It was owed.', scene: 'carve', thanks: 'Vaelun. There. My mouth remembers it. All five stones are warm tonight.', items: { nameless_shard: 1 } },
+    { label: 'Let it rest, unnamed.', scene: 'unnamed', thanks: 'Then we will leave a fifth lamp burning, and say nothing, and mean it kindly this time.', items: { elixir: 5 } }
   ];
 
   // ---- work in every town: hunts, gathering, deliveries, exploring ----

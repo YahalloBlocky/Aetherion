@@ -149,6 +149,12 @@ Aether.worldmap = {
     g.strokeText('AETHERIA', 14, this.H - 22); g.fillText('AETHERIA', 14, this.H - 22);
   },
 
+  // Free rides from one town to another you have already visited.
+  canTravel(id) {
+    const here = Aether.debug.map && Aether.maps[Aether.debug.map.id];
+    return !!here && (here.safe || here.indoor) && Aether.maps[id].safe && !Aether.maps[id].indoor && !!Aether.progress.data.seen[id] && id !== this.here();
+  },
+
   about(id) {
     const map = Aether.maps[id], data = Aether.progress.data;
     if (!data.seen[id]) return '<b>Unexplored</b><small>Follow the road to find out what is there.</small>';
@@ -161,12 +167,18 @@ Aether.worldmap = {
     const row = (label, list) => list.length ? `<small><i>${label}</i> ${list.join(', ')}</small>` : '';
     const label = map.safe ? 'Safe settlement' : map.dungeon ? 'Dungeon' : 'Wild area';
     return `<b>${map.name}</b><small class="${map.safe ? 'up' : 'down'}">${label}${id === this.here() ? ' · you are here' : ''}</small>
+      ${this.canTravel(id) ? '<button type="button" data-travel>Take the coach here</button>' : ''}
       ${row('Services:', shops)}${row('People:', people)}${row('Monsters:', monsters)}${row('Roads:', roads)}`;
   },
 
   open(canvas, info) {
     if (!this.selected || !this.known(this.selected)) this.selected = this.here();
     const show = () => { this.draw(canvas); info.innerHTML = this.about(this.selected); };
+    info.onclick = e => {
+      if (!e.target.closest('[data-travel]') || !this.canTravel(this.selected)) return;
+      Aether.menu.toggle(false);
+      Aether.debug.go(this.selected);
+    };
     canvas.onclick = e => {
       const r = canvas.getBoundingClientRect(), x = (e.clientX - r.left) / r.width * this.W, y = (e.clientY - r.top) / r.height * this.H;
       const d = id => Math.hypot(this.center(id).x - x, this.center(id).y - y);

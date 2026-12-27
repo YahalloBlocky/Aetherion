@@ -10,7 +10,7 @@ Aether.progress = {
 
   newData() {
     return { cls: '', exp: 0, statPoints: 0, skillPoints: 0, points: {}, gold: 0,
-      bag: { potion: 3, ether: 2 }, bank: {},
+      bag: { potion: 3, ether: 2 }, bank: {}, flags: {},
       equip: {}, skills: {}, mastery: {}, hp: 100, mp: 100,
       quests: {}, seen: {}, beast: {}, nodes: {}, loadouts: {}, passive: false, inn: 'linden', mark: false };
   },
@@ -31,6 +31,7 @@ Aether.progress = {
       for (const [id, n] of Object.entries(raw.bag)) if (Aether.items[id] && whole(n, 999)) d.bag[id] = whole(n, 999);
     }
     for (const [id, n] of Object.entries(raw.bank || {})) if (Aether.items[id] && whole(n, 999)) d.bank[id] = whole(n, 999);
+    for (const id of Object.keys(raw.flags || {}).slice(0, 40)) d.flags[id] = 1;
     for (const slot of this.SLOTS) {
       const item = Aether.items[raw.equip && raw.equip[slot]];
       if (item && item.type === slot) d.equip[slot] = item.id;
@@ -271,6 +272,18 @@ Aether.progress = {
     this.remove(id);
     Aether.save.mark(false);
   },
+  potions() {
+    return Object.keys(this.data.bag).filter(id => Aether.items[id].type === 'consumable' && Aether.items[id].heal)
+      .sort((a, b) => Aether.items[a].heal - Aether.items[b].heal);
+  },
+  quickPotion() {
+    const p = this.player, list = this.potions();
+    if (!p.alive || p.hp >= p.maxHp || performance.now() < (this.potionReady || 0)) return;
+    if (!list.length) return Aether.journal.toast('No healing items left.\nAlchemists and taverns sell them.');
+    this.potionReady = performance.now() + 3000;
+    this.use(list.find(id => Aether.items[id].heal >= p.maxHp - p.hp) || list[list.length - 1]);
+    Aether.audio.play('heal');
+  },
   // The bank: one shared vault, reachable from any town.
   deposit(id) {
     const item = Aether.items[id], bank = this.data.bank;
@@ -293,6 +306,7 @@ Aether.progress = {
   buy(id) {
     const cost = this.buyPrice(id);
     if (this.data.gold < cost || (this.data.bag[id] || 0) >= 999) return;
+    if (!Aether.extras.roomFor(id)) return Aether.extras.full();
     this.data.gold -= cost; this.add(id, 1); Aether.save.mark(true);
   },
   canCraft(id) {

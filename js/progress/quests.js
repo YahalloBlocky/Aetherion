@@ -38,6 +38,8 @@ Aether.journal = {
     Aether.audio.play('quest');
     P.gainExp(q.reward.exp || 0);
     P.changed(true);
+    if (Aether.sceneText['quest:' + id]) this.pendingScene = 'quest:' + id; // shown when the talk ends
+    if (id === 'm_home') this.pendingScene = 'ending';
   },
 
   // Something happened: 'kill', 'talk', 'visit' or 'flawless'.
@@ -85,23 +87,40 @@ Aether.journal = {
   },
 
   // Which place a villager or monster is found in.
-  whereIs(who) {
-    const found = Object.values(Aether.maps).find(d => d.keeper === who || (d.npcs || []).some(n => n[0] === who));
-    return found ? found.name : '';
+  mapOf(who) {
+    return Object.keys(Aether.maps).find(k => Aether.maps[k].keeper === who || (Aether.maps[k].npcs || []).some(n => n[0] === who));
   },
-  huntingGround(type) {
-    const found = Object.values(Aether.maps).find(d => [...(d.spawns || []), ...(d.night || [])].some(s => s[0] === type)) ||
-      Object.values(Aether.maps).find(d => d.boss === type || (d.pool || []).includes(type));
-    return found ? found.name : '';
+  groundOf(type) {
+    const ids = Object.keys(Aether.maps), has = (list) => (list || []).some(s => s[0] === type);
+    return ids.find(k => has(Aether.maps[k].spawns)) || ids.find(k => Aether.maps[k].boss === type || (Aether.maps[k].pool || []).includes(type)) ||
+      ids.find(k => has(Aether.maps[k].night));
   },
-  // Where to go next for an active quest.
-  place(id) {
+  whereIs(who) { const id = this.mapOf(who); return id ? Aether.maps[id].name : ''; },
+  huntingGround(type) { const id = this.groundOf(type); return id ? Aether.maps[id].name : ''; },
+  // Which map an active quest wants you on next.
+  target(id) {
     const q = Aether.quests[id];
-    if (this.ready(id)) return this.whereIs(q.turnIn);
+    if (this.ready(id)) return this.mapOf(q.turnIn);
     const g = q.goals.find((goal, i) => this.count(id, i) < goal.n);
-    if (g.map) return Aether.maps[g.map].name;
-    if (g.who) return this.whereIs(g.who);
-    if (g.target) return this.huntingGround(g.target);
+    return g.map || (g.who && this.mapOf(g.who)) || (g.target && this.groundOf(g.target));
+  },
+  place(id) { const map = this.target(id); return map ? Aether.maps[map].name : ''; },
+
+  // The next step of the way from one map to another: follow the roads.
+  route(from, to) {
+    const M = Aether.maps, outside = id => M[id].indoor ? M[id].parent : id;
+    if (!from || !to || from === to) return '';
+    const start = outside(from), end = outside(to);
+    if (M[from].indoor) return 'Step outside';
+    if (start === end) return 'Enter: ' + (M[to].short || M[to].name);
+    const sides = { N: 'north', S: 'south', E: 'east', W: 'west' };
+    const seen = new Set([start]), queue = Object.entries(M[start].exits).map(([side, id]) => [id, side, id]);
+    queue.forEach(step => seen.add(step[0]));
+    while (queue.length) {
+      const [id, side, first] = queue.shift();
+      if (id === end) return 'Go ' + sides[side] + ' to ' + M[first].name;
+      for (const next of Object.values(M[id].exits)) if (!seen.has(next)) { seen.add(next); queue.push([next, side, first]); }
+    }
     return '';
   },
 
@@ -112,7 +131,8 @@ Aether.journal = {
       Object.keys(this.data.quests).find(k => this.data.quests[k].s === 'active');
     if (!id) return this.available('arrival') ? '◆ Talk to Elder Maren' : '';
     const q = Aether.quests[id];
-    return '◆ ' + q.title + '\n' + (this.ready(id) ? 'Return to ' + (Aether.npcs[q.turnIn] || {}).name
+    const way = this.route(Aether.debug.map && Aether.debug.map.id, this.target(id));
+    return '◆ ' + q.title + (way ? '\n→ ' + way : '') + '\n' + (this.ready(id) ? 'Return to ' + (Aether.npcs[q.turnIn] || {}).name
       : q.goals.map((g, i) => ({ kill: 'Defeat', bring: 'Collect', talk: 'Find', visit: 'Reach', solve: 'Open the way in' }[g.type] || '') + ' ' +
         (g.target ? Aether.monsterTypes[g.target].name : g.item ? Aether.items[g.item].name : g.who ? Aether.npcs[g.who].name : Aether.maps[g.map].name) +
         ' ' + this.count(id, i) + '/' + g.n).join('\n'));

@@ -2,39 +2,36 @@
 
 The goal is the "Complete the game" brief. Do not restart. Continue from "Still missing".
 
-## To update a deployed copy
-1. Keep your own js/firebase-config.js (the one in this zip is empty).
-2. Publish BOTH rule files: firestore.rules and database.rules.json.
-3. Redeploy and have every player reload.
-
-## Done
-- Title screen, one-page character creation, wood-and-gold menus, computer hotbar.
-- 8 classes, weapon skills by mastery, parry and block, PvP in the wild (towns are safe).
-- 15 settlements with building interiors, wild areas, 9 dungeons, world map.
-- 49 kinds of monster (including bosses), 58 quests with a main story, quest journal.
-- Day and night, synthesized sound and music, bank, temple healer, inventory sort/discard.
-- Multiplayer: shared monsters, chat, party, friends.
-
 ## Tested
-Simulated browser (phone and computer sizes) with a local stand-in for Firebase.
-Database rules were checked with a rules simulator. Every map loads, every monster runs its
-attacks, and 50 of 58 quests complete by script (the rest are other classes' trials and one
-hidden quest). Quest steps were triggered by script, not played through by walking and fighting.
-NOT tested: a real phone, real Firebase, Vercel, difficulty and balance, how the sound actually sounds.
+In a simulated browser (phone, small phone and computer sizes) with a local stand-in for Firebase.
+- All 28 story chapters complete in order from level 1, triggering quest steps by script.
+- Story boss fights with a warrior bot: all winnable with dodging in about 1 to 3 minutes; without
+  dodging the last two bosses won. Other classes and ranged weapons were not balance-tested.
+- Every map loads, every monster's attacks run, every skill and sound plays without errors.
+- Save and reload, reset, coach travel, potions, fishing, arena trial, bag limit.
+- Two players: movement, chat, friends, party, block, shared monsters, host change, PvP and safe towns.
+- Database rules were last checked with a rules simulator; they have not changed since.
+
+NOT tested: a real phone for this build, real Firebase, Vercel, a full playthrough by hand,
+how the sound actually sounds.
 
 ## Still missing from the brief
 - About 51 more monster kinds (brief: about 100).
-- Villagers have no day/night routines; no night-only quests.
-- Auction house is a fixed-price shop. Library, arena and throne room have people but no features.
-- No credits screen. A browser game cannot have an "Exit" button.
-- No separate PvP balance beyond half damage and a damage cap. No bounty system (not approved).
-- World design document.
 - Art is drawn by code and is simpler than the reference images. Matching them needs image files.
+- Villagers only gather by lamps at night; no full daily schedules.
+- No festivals, guild system, player housing or player-to-player trading.
+- Auction house is a fixed-price shop. The throne room has no feature of its own.
+- Arena is a solo target trial, not fights against other players.
+- No gear repair (nothing wears out). No credits screen. No world design document.
+- Party frames show name, level, health and area; no party map markers.
 
-## Security limits
-There is no game server, so a player who edits the code in their own browser can cheat
-(damage, EXP, gold, items, PvP hits). Rules limit who can write what, not whether it was earned.
-A real fix needs a trusted server: ask the owner before adding anything paid.
+## Known limits
+- There is no game server. A player who edits the code in their own browser can cheat (damage,
+  EXP, gold, items, PvP hits). Rules limit who can write what, not whether it was earned.
+  A real fix needs a trusted server: ask the owner before adding anything paid.
+- Arena and fishing are local to each player.
+- Blocked players are remembered on that device only.
+- A browser game cannot close its own tab; "Exit" explains that.
 
 ## Reference images
 Uploaded by the owner as zips. They are not inside this project folder; keep a copy of them.

@@ -383,3 +383,34 @@ body.in-game:not(.playing) #weapon-tag{display:none}
 .screen .panel.title-menu #title-main button{width:100%}
 @media (pointer:fine) and (min-width:800px) and (min-height:500px){#hint{bottom:110px}}
 @media (max-height:500px){body.boss-fight #tracker{display:none}}
+
+/* quick potion */
+#potion-btn{--r:158px;--b:104px;--s:46px;color:#ff8b9a;border-color:#ff8b9a}
+#potion-btn b{right:4px;top:2px;font-size:11px;color:#fff}
+body:not(.in-game) #potion-btn{display:none}
+@media (orientation:landscape) and (max-height:360px){#potion-btn{--r:138px;--b:60px;--s:40px}}
+@media (pointer:fine) and (min-width:800px) and (min-height:500px){#potion-btn{--r:calc(50vw - 264px);--b:12px;--s:52px}}
+/* story scenes */
+#scene{position:fixed;inset:0;z-index:9;display:flex;align-items:center;justify-content:center;background:radial-gradient(ellipse at 50% 40%,#2a1a3af2,#07040cfa 75%);padding:20px;cursor:pointer;text-align:center}
+#scene>div{max-width:560px;display:flex;flex-direction:column;gap:14px;align-items:center}
+#scene h2{font-size:clamp(18px,4vw,30px);border:0;border-bottom:1px solid var(--frame);padding:0 20px 8px}
+#scene p{font:italic clamp(14px,2.6vw,19px)/1.6 Georgia,serif;color:#f4ecd0;min-height:4.8em}
+#scene small{opacity:.6;font-size:11px}
+#scene button{position:absolute;right:max(10px,env(safe-area-inset-right));top:max(10px,env(safe-area-inset-top));padding:4px 14px;font-size:12px}
+
+/* party bars and status effects sit beside your own card */
+#buffs,#party{position:fixed;left:calc(224px + env(safe-area-inset-left));display:flex;flex-wrap:wrap;gap:4px;pointer-events:none;max-width:38vw;z-index:3;font:10px/1.3 system-ui,sans-serif}
+#buffs{top:calc(8px + env(safe-area-inset-top))}
+#party{top:calc(30px + env(safe-area-inset-top))}
+#buffs span{background:#2a1612e0;border:1px solid;border-radius:6px;padding:2px 6px}
+#party div{background:#2a1612d8;border:1px solid var(--frame);border-radius:6px;padding:2px 6px;width:96px;color:#fff}
+#party div.away{opacity:.6}
+#party b{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#party i{display:block;height:5px;background:#0007;border-radius:3px}
+#party u{display:block;height:5px;background:#e2545f;border-radius:3px}
+body:not(.in-game) :is(#buffs,#party),body.editing :is(#buffs,#party){display:none}
+@media (orientation:portrait){#buffs,#party{left:calc(8px + env(safe-area-inset-left));max-width:55vw}#buffs{top:calc(136px + env(safe-area-inset-top))}#party{top:calc(160px + env(safe-area-inset-top))}}
+#title-sparks{position:absolute;inset:0;width:100%;height:100%;pointer-events:none}
+/* the quest box must not reach the action buttons on a phone held sideways */
+@media (max-height:500px){#tracker{max-width:190px;max-height:58px;overflow:hidden}}
+@media (max-height:380px){#tracker{max-height:44px}}

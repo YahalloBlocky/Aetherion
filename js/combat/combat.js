@@ -114,7 +114,7 @@ Aether.combat = {
     if (kind !== 'riposte') {
       player.act(kind, angle);
       const name = kind.replace('*', '');
-      Aether.audio.play(Aether.weapons[name] ? name : Aether.skills[name] && Aether.skills[name].magic === false ? this.weapon : 'cast');
+      if (Aether.weapons[name]) Aether.audio.play(name); else Aether.audio.skill(name, this.weapon);
     }
     this.last = { n: this.last.n + 1, kind, deg: Math.round(angle * 180 / Math.PI), x: Math.round(tx), y: Math.round(ty) };
     this.spawn(kind, player.x, player.y, angle, tx, ty, true, player);
@@ -135,6 +135,7 @@ Aether.combat = {
     }
     if (s.shield) b.shield = { left: Math.round(s.shield * rank), t: s.time };
     if (s.guard) b.guard = { cut: s.guard, t: s.time };
+    if ((s.boost || s.rush) && mine) Aether.audio.play('buff', 0.2);
     if (s.boost) b.boost = { mult: s.boost, t: s.time };
     if (s.rush) { b.rush = { t: s.time }; me.rush = s.rush; }
     if (!s.heal) this.float(me.x, me.y - 38, s.name, s.color);
@@ -166,7 +167,7 @@ Aether.combat = {
       if (distance > limit || (s.shape !== 'self' && off > s.arc / 2 + Math.atan2(d.r || 6, distance))) continue;
       // The host runs the monsters, so stuns and taunts are applied there.
       if (host && d.t) {
-        if (s.stun && !d.t.boss) d.stun = s.stun;
+        if (s.stun && !d.t.boss) { d.stun = s.stun; Aether.audio.play('debuff', 0.3); }
         if (s.taunt && caster) { d.taunter = caster; d.taunted = s.taunt; d.angry = true; }
       }
       if (s.damage) this.damage(d, s, mine);
@@ -184,6 +185,7 @@ Aether.combat = {
     const amount = Math.max(1, Math.round(s.damage * cursed * boost * power * rank * mastery * (0.9 + Math.random() * 0.2) * (critical ? 1.8 + (stats.tec - 5) * 0.01 : 1)) - (d.defense || 0));
     if (monster) P.addMastery(1);
     Aether.audio.play(critical ? 'crit' : 'hit');
+    if (s.id) Aether.audio.play('hit_' + s.id, 0.09);
     if (d.pvp) return Aether.pvp.send(d.pvp, amount, s.magic);
     this.numbers.push({ x: d.x + Math.random() * 10 - 5, y: d.y - 26, text: critical ? amount + '!' : String(amount), critical, life: 0.8 });
     if (critical || s.finisher) { this.freeze = Math.max(this.freeze, 0.05); this.shake = Math.max(this.shake, 0.12); }
@@ -200,6 +202,7 @@ Aether.combat = {
     player.tired = Math.max(0, (player.tired || 0) - dt);
     if (!player.tired) player.stamina = Math.min(player.maxStamina, player.stamina + 22 * dt);
     this.attackWait = Math.max(0, this.attackWait - dt);
+    if (this.parry > 0 && this.parry <= dt) Aether.audio.play('whiff'); // the window closed on nothing
     this.parry = Math.max(0, this.parry - dt);
     this.parryWait = Math.max(0, this.parryWait - dt);
     this.shake = Math.max(0, this.shake - dt);
@@ -230,6 +233,7 @@ Aether.combat = {
       }
       if (stop) {
         p.dead = true;
+        if (p.mine) Aether.audio.play(s.id ? 'hit_' + s.id : 'impact', 0.09);
         if (s.splash) {
           this.effects.push({ s: { shape: 'blast', radius: s.splash, color: s.color }, x: p.x, y: p.y, wait: 0, life: 0.2, max: 0.2 });
           for (const d of this.targets()) if (Math.hypot(d.x - p.x, d.y - p.y) <= s.splash + (d.r || 6)) this.damage(d, s, p.mine);
@@ -241,6 +245,7 @@ Aether.combat = {
     for (const e of this.effects) {
       if (e.wait > 0) {
         e.wait -= dt;
+        if (e.wait <= 0 && e.s.id) Aether.audio.play('hit_' + e.s.id, 0.09);
         if (e.wait <= 0) // the area skill lands now, so you have to predict movement
           for (const d of this.targets()) if (Math.hypot(d.x - e.x, d.y - e.y) <= e.s.radius + (d.r || 6)) this.damage(d, e.s, e.mine);
       } else e.life -= dt;

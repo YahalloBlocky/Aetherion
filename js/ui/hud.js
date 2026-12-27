@@ -29,6 +29,10 @@ Aether.hud = {
 
   draw(player, others) {
     if (Aether.progress.data) {
+      const n = Aether.progress.potions().reduce((sum, id) => sum + Aether.progress.data.bag[id], 0);
+      if (n !== this.lastPotions) { this.lastPotions = n; document.querySelector('#potion-btn b').textContent = n; }
+    }
+    if (Aether.progress.data) {
       const weapon = Aether.progress.weaponName() + ' · mastery ' + Aether.progress.masteryLevel();
       if (weapon !== this.lastWeapon) { this.lastWeapon = weapon; document.getElementById('weapon-tag').textContent = weapon; }
     }

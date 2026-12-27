@@ -30,10 +30,12 @@ Aether.dialogue = {
     if (npc.object) return this.pages(npc.lines, '', [this.leave('Close')]);
     const count = this.visits[npc.id] = (this.visits[npc.id] || 0) + 1;
     const hello = count === 1 ? data.hello[0] : data.hello[1 + (count - 2) % (data.hello.length - 1)];
-    this.say(hello, '', this.menuChoices());
+    this.say(Aether.activities.greeting(npc, hello), '', this.menuChoices());
   },
 
   close() {
+    const scene = Aether.journal.pendingScene;
+    if (scene && this.el && !this.el.hidden) { Aether.journal.pendingScene = null; setTimeout(() => Aether.scenes.once(scene), 50); }
     if (!this.el) return;
     this.el.hidden = true; this.choices = [];
     clearInterval(this.timer);
@@ -58,7 +60,7 @@ Aether.dialogue = {
       Aether.progress.rest(Aether.multiplayer.map);
       this.say('Rest well. If the worst happens out there, you will wake up here.', 'I would like to rest here.', this.menuChoices());
     } });
-    list.push(this.leave());
+    list.push(...Aether.activities.choices(npc), this.leave());
     return list;
   },
 
@@ -94,6 +96,7 @@ Aether.dialogue = {
         for (const [item, n] of Object.entries(c.items)) Aether.progress.add(item, n);
         Aether.progress.changed(true);
         this.say(c.thanks, c.label, this.menuChoices(), 'Quest complete: ' + Aether.quests[id].title);
+        Aether.journal.pendingScene = c.scene;
       } })));
     }
     Aether.journal.finish(id);

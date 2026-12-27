@@ -105,6 +105,7 @@ Aether.screens = {
     const button = (label, key) => { const b = document.createElement('button'); b.type = 'button'; b.textContent = label; b.onclick = () => { key ? S.change(key) : this.showTitle(); if (key) setTimeout(() => this.showOptions(), key === 'full' ? 300 : 0); }; return b; };
     const row = (label, ...buttons) => { const el = document.createElement('div'); el.className = 'opt-row'; const b = document.createElement('b'); b.textContent = label; el.append(b, ...buttons); return el; };
     const rows = [row('Sound', button(d.mute ? 'Muted' : 'On', 'mute')),
+      row(`Master ${Math.round(d.master * 100)}%`, button('-', 'master-down'), button('+', 'master-up')),
       row(`Music ${Math.round(d.music * 100)}%`, button('-', 'music-down'), button('+', 'music-up')),
       row(`Effects ${Math.round(d.sfx * 100)}%`, button('-', 'sfx-down'), button('+', 'sfx-up'))];
     if (document.documentElement.requestFullscreen) rows.push(row('Full screen', button(document.fullscreenElement ? 'Leave' : 'Enter', 'full')));
@@ -167,6 +168,7 @@ Aether.screens = {
     this.$('create-class-info').innerHTML = `<b>${c.name}</b><span>${c.role}</span>
       <span class="up">${Object.entries(c.stats).map(([k, v]) => '+' + v + ' ' + (names[k] || k)).join(' · ')}</span>
       <span>Weapon: ${Aether.items[c.weapon].name}</span>
+      <span>Starts with: HP ${100 + (c.stats.hp || 0)} · MP ${100 + (c.stats.mp || 0)} · Attack ${5 + (c.stats.atk || 0) + (Aether.items[c.weapon].stats.atk || 0)} · Defense ${3 + (c.stats.def || 0)} · Magic ${5 + (c.stats.matk || 0) + (Aether.items[c.weapon].stats.matk || 0)} · Resist ${3 + (c.stats.mdef || 0)}</span>
       <span>Skills: ${c.skills.map(k => `<b style="color:${Aether.skills[k].color}" title="${Aether.skills[k].desc}">${Aether.skills[k].name}</b>`).join(', ')}</span>`;
     this.refreshOptions();
   },

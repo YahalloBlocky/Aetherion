@@ -33,6 +33,7 @@ Aether.monsters = {
   },
   apply(m, amount) {
     if (m.state === 'dead') return;
+    if (this.nightBoost()) amount = Math.max(1, Math.round(amount * 0.8));
     m.hp -= amount; m.angry = true; m.hurt = 0.15;
     if (m.t.pack) for (const other of this.list) // call the rest of the pack
       if (other !== m && other.type === m.type && other.state !== 'dead' && Math.hypot(other.x - m.x, other.y - m.y) < 110) other.angry = true;
@@ -40,10 +41,15 @@ Aether.monsters = {
   },
   die(m) {
     m.state = 'dead'; m.hp = 0;
-    if (m.mine) Aether.audio.play('kill');
+    if (m.mine) { Aether.audio.play('kill'); Aether.audio.cry(m.type, m.t.boss); }
     if (m.t.boss && m.mine) Aether.audio.fanfare('victory', 8);
     m.down = this.respawnTime(m);
     this.reward(m);
+  },
+
+  nightBoost() {
+    const def = this.map && this.map.def;
+    return !!def && !def.safe && !def.dungeon && !def.indoor && !!Aether.sky && Aether.sky.isNight();
   },
 
   respawnTime(m) { return m.t.boss ? 120 : m.t.elite || m.t.unique ? 60 : 14; },
@@ -53,14 +59,15 @@ Aether.monsters = {
     const P = Aether.progress, player = Aether.debug.player;
     const shared = Aether.social.partyNearby() && Math.hypot(m.x - player.x, m.y - player.y) < 220;
     if (!m.mine && !shared) return;
-    P.gainExp(m.t.exp);
+    const night = this.nightBoost() ? 1.5 : 1, exp = Math.round(m.t.exp * night);
+    P.gainExp(exp);
     P.addMastery(5);
-    Aether.combat.float(m.x, m.y - 20, '+' + m.t.exp + ' EXP', '#9df59d');
+    Aether.combat.float(m.x, m.y - 20, '+' + exp + ' EXP' + (night > 1 ? ' (night)' : ''), '#9df59d');
     Aether.journal.beast(m.type, 'k');
     Aether.journal.event('kill', m.type);
     if (!m.hitMe) Aether.journal.event('flawless', m.type);
     if (m.type === 'dragon' && P.data.mark) { P.data.mark = false; P.changed(true); Aether.journal.toast('The Voidmark fades.'); }
-    const luck = 1 + (P.current.luk - 5) * 0.02;
+    const luck = (1 + (P.current.luk - 5) * 0.02) * night;
     for (const [name, chance, amount] of m.t.drops)
       if (Math.random() < chance * luck)
         this.loot.push({ name, amount: name === 'gold' ? Math.ceil(amount * luck) : amount, x: m.x + Math.random() * 24 - 12, y: m.y + Math.random() * 14 - 7, life: 60 });
@@ -94,14 +101,19 @@ Aether.monsters = {
       }
       if (m.state !== 'dead') {
         this.react(m, dt, player);
+        if (m.t.boss) { // the second half of a boss fight announces itself, once
+          if (m.hp < m.maxHp / 2 && !m.phased) { m.phased = true; Aether.audio.play('phase', 3); Aether.journal.toast(m.t.name + ' grows furious!'); }
+          else if (m.hp >= m.maxHp) m.phased = false;
+        }
         if (Math.hypot(player.x - m.x, player.y - m.y) < 150 && !m.counted) { m.counted = true; Aether.journal.beast(m.type, 's'); }
       } else m.counted = false;
     }
     for (const l of this.loot) {
       l.life -= dt;
       if (player.alive && Math.hypot(l.x - player.x, l.y - player.y) < 12) {
+        if (!Aether.extras.roomFor(l.name)) { Aether.extras.full(); continue; }
         l.life = 0;
-        Aether.audio.play('loot');
+        Aether.audio.play(!Aether.items[l.name] ? 'coin' : ['rare', 'epic', 'legendary'].includes(String(Aether.items[l.name].rarity).toLowerCase()) ? 'rare' : 'loot');
         Aether.progress.add(l.name, l.amount);
         const item = Aether.items[l.name];
         Aether.combat.float(l.x, l.y - 14, '+' + l.amount + ' ' + (item ? item.name : 'Gold'), item ? Aether.RARITY[item.rarity] : '#ffd34d');
@@ -134,7 +146,7 @@ Aether.monsters = {
     const a = m.t.attacks[m.attack] || m.t.attacks[0];
     if (m.seq !== m.seen) {
       m.seen = m.seq;
-      if (Math.hypot(p.x - m.x, p.y - m.y) < 180) Aether.audio.play(a.magic || a.shape === 'bolt' ? 'spell' : 'warn', 0.15);
+      if (Math.hypot(p.x - m.x, p.y - m.y) < 180) { Aether.audio.play(a.magic || a.shape === 'bolt' ? 'spell' : 'warn', 0.15); Aether.audio.cry(m.type, m.t.boss); }
       if (a.shape === 'bolt') this.bolts.push({ m, a, x: m.x, y: m.y, angle: m.angle, life: a.range / a.speed });
       else if (a.shape === 'charge') m.armed = a.range / a.speed + 0.15;
       else {
@@ -161,7 +173,7 @@ Aether.monsters = {
     // Swings and charges can be parried. Ground waves and falling magic cannot.
     if (combat.parry > 0 && (a.shape === 'swing' || a.shape === 'charge' || a.shape === 'bolt')) return combat.parried(p);
     m.hitMe = true;
-    combat.hurtPlayer(p, a.damage, a.magic);
+    combat.hurtPlayer(p, a.damage * (this.nightBoost() ? 1.3 : 1), a.magic);
     if (m.type === 'dragon' && !p.alive && !Aether.progress.data.mark) {
       Aether.progress.data.mark = true; Aether.progress.changed(true);
       Aether.journal.toast('Cursed with the Voidmark: -10% HP, +12% damage.\nDefeat Vharzul to lift it.');
