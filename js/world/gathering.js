@@ -7,7 +7,10 @@ Aether.gathering = {
     crate: { verb: 'Search crate', minutes: 5, gold: [3, 12], drops: [['potion', 0.2, 1]] },
     barrel: { verb: 'Search barrel', minutes: 5, gold: [2, 10], drops: [['ether', 0.2, 1]] },
     ore: { verb: 'Mine ore', minutes: 3, drops: [['iron_ore', 1, 1], ['iron_ore', 0.3, 1]] },
-    crystal: { verb: 'Mine crystal', minutes: 3, drops: [['ether', 0.6, 1], ['iron_ore', 0.5, 1]] }
+    crystal: { verb: 'Mine crystal', minutes: 3, drops: [['ether', 0.6, 1], ['iron_ore', 0.5, 1]] },
+    herb: { verb: 'Pick herbs', minutes: 4, drops: [['potion', 0.45, 1]] },
+    mushroom: { verb: 'Pick mushrooms', minutes: 4, drops: [['ether', 0.4, 1]] },
+    bones: { verb: 'Search bones', minutes: 5, gold: [4, 18], drops: [['iron_ore', 0.2, 1]] }
   },
   ready(node) { const d = Aether.progress.data; return !d || !(d.nodes[node.key] > Date.now()); },
 

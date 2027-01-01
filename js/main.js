@@ -18,20 +18,68 @@
 
   // The world is drawn at the screen's own resolution, so characters stay sharp.
   // view.art = screen pixels per game unit. Scenery keeps its pixel-art edges.
+  // How close the camera sits to your character. Kept on this device.
+  const MIN = 0.65, MAX = 2.4, limit = v => Math.max(MIN, Math.min(MAX, v));
+  let zoomLevel = 1;
+  try { zoomLevel = limit(+localStorage.getItem('aether.zoom') || 1); } catch {}
+  let zoomGoal = zoomLevel; // the camera glides toward this
+  const zoomBox = document.createElement('div');
+  zoomBox.id = 'zoom';
+  zoomBox.innerHTML = '<button type="button" data-step="1" aria-label="Zoom in">+</button><button type="button" data-step="-1" aria-label="Zoom out">−</button>';
+  function zoomTo(value) {
+    value = limit(value);
+    if (Math.abs(value - zoomGoal) < 0.002) return;
+    zoomGoal = value;
+    try { localStorage.setItem('aether.zoom', value.toFixed(2)); } catch {}
+  }
+  // Called each frame before drawing, so the zoom flows instead of jumping.
+  function stepZoom(dt) {
+    if (zoomLevel === zoomGoal) return;
+    const gap = Math.log(zoomGoal / zoomLevel);
+    zoomLevel = Math.abs(gap) < 0.003 ? zoomGoal : zoomLevel * Math.exp(gap * (1 - Math.exp(-dt * 14)));
+    resize();
+  }
+  const setZoom = step => zoomTo(zoomGoal * (step > 0 ? 1.25 : 1 / 1.25));
+  Aether.zoomControl = { get: () => zoomGoal, set: zoomTo };
+  function placeZoom() {
+    const chat = document.getElementById('chat-btn');
+    if (!chat) return;
+    if (!zoomBox.isConnected) document.body.appendChild(zoomBox);
+    const r = chat.getBoundingClientRect();
+    zoomBox.hidden = !r.width; // shown with the chat button, beside it
+    zoomBox.style.left = (r.right + 8) + 'px';
+    zoomBox.style.top = r.top + 'px';
+  }
+  for (const b of zoomBox.children) Aether.pointers.bind(b, { down: () => setZoom(+b.dataset.step), move() {}, up() {} });
+  addEventListener('wheel', e => {
+    if (e.target.tagName !== 'CANVAS') return;
+    e.preventDefault(); // a trackpad pinch must zoom the game, not the page
+    zoomTo(zoomGoal * Math.exp(-e.deltaY * (e.ctrlKey ? 0.012 : 0.0016)));
+  }, { passive: false });
+  addEventListener('keydown', e => {
+    if (e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA') return;
+    if (e.key === '=' || e.key === '+') setZoom(1); else if (e.key === '-') setZoom(-1);
+  });
+  setInterval(placeZoom, 700); // the map box appears and moves with the screen
+
   function resize() {
     const ratio = window.devicePixelRatio || 1, detail = Aether.art.DETAIL;
-    let zoom = Math.max(detail, Math.min(innerWidth, innerHeight) * ratio / C.VIEW_SIZE);
-    if (Math.abs(zoom / detail - Math.round(zoom / detail)) < 0.12) zoom = Math.round(zoom / detail) * detail;
-    canvas.width = Math.ceil(innerWidth * ratio);
-    canvas.height = Math.ceil(innerHeight * ratio);
+    // Painted maps are shown a little further out, so more of each picture is in view.
+    const wide = map && map.painted;
+    let zoom = Math.max(wide ? 1 : detail, Math.min(innerWidth, innerHeight) * ratio / (wide ? C.VIEW_SIZE * 1.4 : C.VIEW_SIZE));
+    if (!wide && Math.abs(zoom / detail - Math.round(zoom / detail)) < 0.12) zoom = Math.round(zoom / detail) * detail;
+    zoom *= zoomLevel;
+    // Outdoors the view never goes past the picture's edge. Rooms keep the same zoom as
+    // outdoors, with dark around them if the screen is bigger than the room.
+    if (wide && !map.def.indoor) zoom = Math.max(zoom, innerWidth * ratio / map.pixelWidth, innerHeight * ratio / map.pixelHeight);
+    const wideTo = Math.ceil(innerWidth * ratio), highTo = Math.ceil(innerHeight * ratio);
+    if (canvas.width !== wideTo || canvas.height !== highTo) { canvas.width = wideTo; canvas.height = highTo; }
     view.width = canvas.width / zoom; view.height = canvas.height / zoom;
     view.cssScale = zoom / ratio;   // screen pixels per game unit
     view.art = zoom;
-    canvas.style.width = innerWidth + 'px';
-    canvas.style.height = innerHeight + 'px';
-    g.imageSmoothingEnabled = false;
-    labels.width = canvas.width; labels.height = canvas.height;
-    labels.style.width = innerWidth + 'px'; labels.style.height = innerHeight + 'px';
+    g.imageSmoothingEnabled = zoomLevel !== zoomGoal;
+    if (zoomLevel === zoomGoal) placeZoom();
+    if (labels.width !== canvas.width || labels.height !== canvas.height) { labels.width = canvas.width; labels.height = canvas.height; }
     view.ratio = ratio;
     if (map) camera.follow(player, view, map, 0, true);
   }
@@ -39,9 +87,12 @@
   // Change to another map. from = the side you arrive on.
   function loadMap(id, from, spot) {
     map = Aether.buildMap(id);
+    resize();
     combat.load(map); monsters.load(map); hud.setMap(map);
     if (from || spot) Aether.audio.play('door');
-    sweeper = id === 'linden' ? new Aether.Sweeper(43 * C.TILE, 18.5 * C.TILE) : null;
+    sweeper = map.sweeperAt ? new Aether.Sweeper(...map.sweeperAt) : id === 'linden' ? new Aether.Sweeper(43 * C.TILE, 18.5 * C.TILE) : null;
+    if (map.painted) map.onPicture = () => hud.setMap(map);
+    if (Aether.preload) Aether.preload(map);
     const at = spot || (from ? map.entry(from) : map.spawn), hp = player.hp, stamina = player.stamina;
     player.reset(at.x, at.y);
     player.hp = hp; player.stamina = stamina;
@@ -67,10 +118,17 @@
     ? { x: input.mouse.x / view.cssScale + camera.x, y: input.mouse.y / view.cssScale + camera.y } : null;
 
   // You wake at the last inn you rested in.
-  function revive() {
-    loadMap(Aether.progress.data.inn);
+  // Appear at the inn last rested in: inside it when it is a building, beside the innkeeper otherwise.
+  // If that place no longer exists, the starting village is used.
+  function wake() {
+    loadMap(Aether.maps[Aether.progress.data.inn] ? Aether.progress.data.inn : 'linden');
     const host = map.npcs.find(n => n.inn);
-    if (host && map.id !== 'linden' && !map.def.indoor) player.reset(host.x, host.y + 18); else player.reset(map.spawn.x, map.spawn.y);
+    if (host && map.id !== 'linden' && !map.def.indoor) player.reset(host.x, host.y + 18);
+    else player.reset(map.spawn.x, map.spawn.y);
+    camera.follow(player, view, map, 0, true);
+  }
+  function revive() {
+    wake();
     Aether.combat.mp = Aether.combat.MAX_MP;
     Aether.save.mark(true);
     death.hidden = true;
@@ -90,7 +148,8 @@
     death.hidden = player.alive;
     if (!player.alive) document.getElementById('death-count').textContent =
       'Waking in ' + Aether.maps[Aether.progress.data.inn].name + ' in ' + Math.ceil(combat.deadFor);
-    if (input.dodgeQueued) { player.startDodge(move); input.dodgeQueued = false; }
+    // A dodge pressed just before it is ready happens as soon as it is.
+    if (input.dodgeQueued) input.dodgeQueued = !player.startDodge(move) && player.cooldownLeft > 0 && player.cooldownLeft < 0.18;
     if (input.jumpQueued) { player.startJump(); input.jumpQueued = false; }
     const held = controls.facing();
     if ((move.x || move.y) && !player.jumpTime && player.dodgeLeft <= 0) {
@@ -102,7 +161,7 @@
     if (exit) {
       // Going indoors: appear by the inside door. Coming out: in front of the house.
       if (exit.door) return loadMap(exit.to, null, exit.at);
-      return loadMap(exit.to, { N: 'S', S: 'N', E: 'W', W: 'E' }[exit.side]);
+      return loadMap(exit.to, { N: 'S', S: 'N', E: 'W', W: 'E' }[exit.side], exit.at);
     }
     if (!busy) controls.update(player, mousePoint());
     monsters.update(dt, player);
@@ -170,8 +229,9 @@
     g.fillStyle = map.def.indoor ? '#120c10' : '#16241c';
     g.fillRect(0, 0, canvas.width, canvas.height);
     g.setTransform(d, 0, 0, d, -camX * d, -camY * d);
-    g.imageSmoothingEnabled = false;
+    g.imageSmoothingEnabled = !!map.painted;
     g.drawImage(map.picture, 0, 0, map.pixelWidth, map.pixelHeight);
+    g.imageSmoothingEnabled = false;
 
     // Only draw what is on screen, sorted so lower things cover higher things.
     const visible = map.objects.filter(o => o.x + o.w > camX && o.x < camX + view.width && o.y + o.h > camY && o.y < camY + view.height);
@@ -202,10 +262,17 @@
       if (o.npc) {
         const n = o.npc;
         if (n.rune !== undefined) continue;
+        if (n.painted) continue; // drawn in the room picture
         if (n.object) g.drawImage(n.image, n.x - 8, n.y - 21, 16, 24);
         else {
           Aether.art.oval(g, '#0004', n.x, n.y - 0.5, 9, 3);
-          Aether.sprites.place(g, Aether.sprites.get(n.sheet, n.walking ? n.facing : 'down', n.walking ? 'walk' : 'idle', Math.floor(performance.now() / (n.walking ? 170 : 320) + n.x) % 4), n.x, n.y);
+          if (n.art) { const b = 1 + Math.sin(performance.now() / 450 + n.id.length) * 0.014; g.drawImage(n.image, n.x - n.art[0] / 2, n.y - n.art[1] * b, n.art[0], n.art[1] * b); continue; }
+          if (Aether.heroArt.of(n.sheet.look) === 'village') {
+            const turn = { down: Math.PI / 2, up: -Math.PI / 2, left: Math.PI, right: 0 };
+            Aether.heroArt.live(g, n.sheet, n.x, n.y, { aim: turn[n.walking || n.facing === 'up' ? n.facing : 'down'], moving: !!n.walking, phase: (n.stride || 0) * Math.PI / 15, t: performance.now() / 1000, seed: (n.id.length * 7 + n.id.charCodeAt(0)) % 17, work: Aether.folk.work(n, player) }, n.memory || (n.memory = {}));
+            continue;
+          }
+          Aether.motion.person(g, Aether.sprites.get(n.sheet, n.walking || n.facing === 'up' ? n.facing : 'down', n.walking ? 'walk' : 'idle', n.walking ? Math.floor(n.stride / 6) % 4 : Math.floor(performance.now() / 420 + n.id.length) % 4), n.x, n.y, n.walking, n.stride || 0, n.id.length);
         }
         continue;
       }
@@ -243,6 +310,7 @@
       const mark = journal.marker(npc.id);
       text(npc.name, npc.x, npc.y - (npc.object ? 27 : 44), '#bfe8ff', 11, true);
       if (mark) text(mark, npc.x, npc.y - (npc.object ? 37 : 55), '#ffe14d', 20);
+      else if (npc.say) text(npc.say, npc.x, npc.y - 56, '#ffffff', 10, true);
     }
     for (const d of map.def.doors || []) { // name over each door, plus "!" if someone inside has news
       if (Math.hypot(d.x - px, d.y - py) > 110) continue;
@@ -252,7 +320,7 @@
     }
     for (const o of net.others.values()) if (o.ready) { text(o.name, o.x, o.y - 44 - o.z, Aether.pvp.here() && !Aether.pvp.friend(o.id) ? '#ff9a8a' : '#fff', 11, true); bubble(o.id, o.x, o.y - o.z); }
     if (character) { text(character.name, px, py - 44 - pz, '#9df59d', 11, true); bubble(net.id, px, py - pz); }
-    if (combat.dummies.length) text('Training dummies', 25.4 * C.TILE, 17.2 * C.TILE, '#fff', 11, true);
+    if (combat.dummies.length) text('Training dummies', combat.dummies.reduce((sum, d) => sum + d.x, 0) / combat.dummies.length, Math.min(...combat.dummies.map(d => d.y)) - 34, '#fff', 11, true);
     let boss = null;
     for (const m of monsters.list) {
       if (m.state === 'dead') continue;
@@ -320,6 +388,7 @@
     const frameTime = Math.min(0.1, (now - last) / 1000); // cap after switching tabs
     last = now;
     if (frameTime > 0) fps += (1 / frameTime - fps) * 0.05;
+    stepZoom(frameTime);
     if (input.menuQueued) { input.menuQueued = false; if (character) Aether.menu.toggle(); }
     const paused = !character;
     if (!paused) {
@@ -368,6 +437,7 @@
   const tapOpens = (id, tab) => Aether.pointers.bind(document.getElementById(id), { down() {}, move() {}, up: (e, ok) => ok && character && Aether.menu.show(tab) });
   tapOpens('map-box', 'map'); tapOpens('tracker', 'quests');
   Aether.settings.init();
+  Aether.fullscreen.init();
   Aether.audio.init();
   Aether.extras.init();
   Aether.pointers.bind(talkButton, { down() {}, move() {}, up: (e, ok) => ok && talk() });
@@ -382,6 +452,7 @@
   // A backdrop for the title screens, without touching any save.
   map = Aether.buildMap('linden');
   combat.load(map); monsters.map = map; hud.setMap(map);
+  if (Aether.preload) Aether.preload(map);
   player.reset(map.spawn.x, map.spawn.y);
   camera.follow(player, view, map, 0, true);
   Aether.screens.init(chosen => {
@@ -392,11 +463,9 @@
     document.getElementById('logout-btn').textContent = Aether.screens.userId ? 'Log out' : 'Leave to title';
     input.clear();
     net.onStatus = (status, count) => {
-      document.getElementById('net-status').textContent = status + (status === 'Online' ? ' · ' + (count + 1) + ' here' : '');
+      document.getElementById('net-status').textContent = status + (status === 'Connected' ? (count ? ' · ' + count + (count === 1 ? ' other here' : ' others here') : ' · no one else here') : '');
     };
-    loadMap(Aether.progress.data.inn);
-    const host = map.npcs.find(n => n.inn);
-    if (host && map.id !== 'linden' && !map.def.indoor) player.reset(host.x, host.y + 18);
+    wake(); // at the inn last rested in
     Aether.scenes.once(Aether.journal.state('arrival') === 'none' ? 'intro' : '-');
     net.join(Aether.screens.userId, { name: chosen.name, appearance: Aether.progress.look }, player);
     Aether.debug.map = map;

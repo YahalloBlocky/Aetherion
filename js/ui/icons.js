@@ -37,6 +37,7 @@ Aether.icons = {
       else if (w === 'mace') { stroke(wood, 4, [[6, 27], [19, 13]]); dot(gold, 22, 10, 7); dot(tone, 22, 10, 2.5, null); }
       else if (item.type === 'head') { poly(item.color || tone, [[5, 21], [7, 11], [16, 6], [25, 11], [27, 21]]); poly('#0004', [[3, 20], [29, 20], [29, 25], [3, 25]]); }
       else if (item.type === 'chest') { poly(item.color || tone, [[9, 5], [14, 8], [18, 8], [23, 5], [29, 11], [25, 16], [23, 14], [23, 28], [9, 28], [9, 14], [7, 16], [3, 11]]); stroke(gold, 1.5, [[16, 10], [16, 27]]); }
+      else if (item.type === 'hands') { poly(item.color || tone, [[8, 29], [7, 15], [4, 11], [7, 8], [10, 12], [10, 4], [14, 4], [15, 11], [16, 3], [20, 3], [20, 11], [22, 5], [26, 6], [24, 16], [23, 29]]); stroke(gold, 2, [[9, 24], [23, 24]]); }
       else if (item.type === 'legs') { poly(item.color || tone, [[8, 4], [24, 4], [26, 29], [18, 29], [16, 14], [14, 29], [6, 29]]); stroke(gold, 2, [[9, 7], [23, 7]]); }
       else if (item.type === 'feet') { poly(item.color || tone, [[8, 5], [17, 5], [17, 17], [27, 21], [28, 28], [8, 28]]); stroke('#0006', 2, [[9, 24], [27, 24]]); }
       else if (item.type === 'accessory') { g.beginPath(); g.arc(16, 19, 9, 0, 6.29); g.strokeStyle = '#141022'; g.lineWidth = 6; g.stroke(); g.strokeStyle = gold; g.lineWidth = 3.5; g.stroke(); poly(tone, [[16, 3], [22, 9], [16, 15], [10, 9]]); }

@@ -12,7 +12,7 @@ Aether.hud = {
     const base = document.createElement('canvas');
     base.width = this.mini.width; base.height = this.mini.height;
     const g = base.getContext('2d'), sx = base.width / map.pixelWidth, sy = base.height / map.pixelHeight;
-    g.drawImage(map.picture, 0, 0, base.width, base.height);
+    g.drawImage(map.mini || map.picture, 0, 0, base.width, base.height);
     for (const o of map.objects) g.drawImage(o.image, o.x * sx, o.y * sy, o.w * sx, o.h * sy);
     this.base = base;
     document.getElementById('map-name').textContent = map.name;

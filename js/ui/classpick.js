@@ -13,7 +13,7 @@ Aether.classPicker = {
     $('class-list').replaceChildren(...Object.values(Aether.classes).map(c => {
       const b = document.createElement('button');
       b.type = 'button'; b.dataset.id = c.id;
-      b.append(Aether.sprites.frame({ ...Aether.defaultAppearance, ...c.look, gw: c.weapon }, 'down', 0), c.name);
+      b.append(Aether.sprites.frame({ ...Aether.defaultAppearance, ...c.look, gw: c.weapon, cls: Object.keys(Aether.classes).find(k => Aether.classes[k] === c) }, 'down', 0), c.name);
       b.onclick = () => { chosen = c.id; show(); };
       return b;
     }));

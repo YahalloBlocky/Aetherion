@@ -7,7 +7,7 @@ Aether.combat = {
 
   load(map) {
     this.map = map;
-    this.dummies = map.id !== 'linden' ? [] : [[24.6, 19.6], [26.2, 21.8], [24.6, 24.4]].map(([x, y]) => ({ x: x * 16, y: y * 16, hp: 100, hurt: 0, down: 0 }));
+    this.dummies = (map.dummySpots || (map.id !== 'linden' ? [] : [[394, 314], [419, 349], [394, 390]])).map(([x, y]) => ({ x, y, hp: 100, hurt: 0, down: 0 }));
     this.effects = []; this.shots = []; this.numbers = [];
   },
 
@@ -16,6 +16,7 @@ Aether.combat = {
   float(x, y, text, color, critical) { this.numbers.push({ x, y, text, color, critical, life: 0.9 }); },
 
   hurtPlayer(p, raw, magic) {
+    p.hurtT = 0.22;
     if (!p.alive || p.safe > 0) return;
     Aether.audio.play(this.blocking && p.stamina >= 12 ? 'block' : 'hurt');
     const stats = Aether.progress.current, b = this.buffs;
@@ -60,8 +61,7 @@ Aether.combat = {
 
   attack(player) {
     if (this.attackWait > 0 || this.blocking) return;
-    const dex = Aether.progress.current.dex;
-    this.attackWait = Aether.weapons[this.weapon].cooldown * (1 - Math.min(0.25, (dex - 5) * 0.005)) * (this.buffs.rush ? 0.75 : 1);
+    this.attackWait = Aether.weapons[this.weapon].cooldown * (1 - Aether.progress.current.attackSpeed) * (this.buffs.rush ? 0.75 : 1);
     // Melee combo: the third swing in a row is a stronger, wider finisher.
     const melee = Aether.weapons[this.weapon].shape === 'arc';
     this.combo = melee && this.comboTime > 0 ? this.combo + 1 : 1;
@@ -148,6 +148,7 @@ Aether.combat = {
     let s = Aether.weapons[name] || Aether.skills[name];
     if (!s) return;
     if (finisher && s.shape === 'arc') s = { ...s, range: s.range * 1.2, arc: s.arc * 1.25, damage: s.damage * 1.4, finisher: true };
+    if (mine && s.speed && !s.magic && !s.dash) s = { ...s, speed: s.speed * Aether.progress.current.shotSpeed };
     const base = { s, x, y, angle, mine };
     if (s.heal || s.shield || s.guard || s.boost || s.rush) this.support(s, x, y, tx, ty, mine);
     if (s.shape === 'shot' || s.shape === 'line') {
@@ -180,9 +181,9 @@ Aether.combat = {
     const power = 1 + (s.magic ? stats.matk : stats.atk) * 0.025;
     const rank = s.id ? 1 + 0.12 * ((P.data.skills[s.id] || 1) - 1) : 1;
     const mastery = 1 + (P.masteryLevel() - 1) * 0.01;
-    const critical = Math.random() < Math.min(0.6, stats.tec / 100);
+    const critical = Math.random() < stats.crit;
     const cursed = P.data.mark ? 1.12 : 1, boost = this.buffs.boost ? this.buffs.boost.mult : 1;
-    const amount = Math.max(1, Math.round(s.damage * cursed * boost * power * rank * mastery * (0.9 + Math.random() * 0.2) * (critical ? 1.8 + (stats.tec - 5) * 0.01 : 1)) - (d.defense || 0));
+    const amount = Math.max(1, Math.round(s.damage * cursed * boost * power * rank * mastery * (stats.steady + Math.random() * (1.1 - stats.steady)) * (critical ? 1.8 + (stats.tec - 5) * 0.01 : 1)) - (d.defense || 0));
     if (monster) P.addMastery(1);
     Aether.audio.play(critical ? 'crit' : 'hit');
     if (s.id) Aether.audio.play('hit_' + s.id, 0.09);

@@ -11,7 +11,7 @@ service cloud.firestore {
         && data().keys().hasOnly(['name', 'appearance', 'level'])
         && data().name is string
         && data().name.matches('^[A-Za-z0-9][A-Za-z0-9 _-]{1,14}[A-Za-z0-9]$')
-        && data().appearance is map && data().appearance.size() <= 12
+        && data().appearance is map && data().appearance.size() <= 24
         && data().level == 1;
       // Saving: name and look cannot change, level cannot drop or leap, gold has limits.
       allow update: if mine()
@@ -25,6 +25,15 @@ service cloud.firestore {
         && data().save.bag is map && data().save.bag.size() <= 100;
       // Delete = "Reset character": only your own.
       allow delete: if mine();
+    }
+    // Control layout, sound and display choices: one small record per account.
+    match /settings/{userId} {
+      function own() { return request.auth != null && request.auth.uid == userId; }
+      allow read: if own();
+      allow create, update: if own()
+        && request.resource.data.keys().hasOnly(['data', 'updated'])
+        && request.resource.data.data is string && request.resource.data.data.size() < 12000
+        && request.resource.data.updated is int;
     }
   }
 }

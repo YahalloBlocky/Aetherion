@@ -6,7 +6,7 @@ Aether.dialogue = {
   init() {
     this.el = document.createElement('div');
     this.el.id = 'talk'; this.el.hidden = true;
-    this.el.innerHTML = '<img alt=""><div id="talk-words"><div id="talk-name"></div><div id="talk-said"></div><div id="talk-line"></div><div id="talk-reward"></div></div><div id="talk-choices"></div>';
+    this.el.innerHTML = '<canvas id="talk-face" width="96" height="96"></canvas><div id="talk-words"><div id="talk-name"></div><div id="talk-said"></div><div id="talk-line"></div><div id="talk-reward"></div></div><div id="talk-choices"></div>';
     document.body.append(this.el);
     this.el.querySelector('#talk-words').onclick = () => this.finishTyping();
     window.addEventListener('keydown', e => {
@@ -22,14 +22,15 @@ Aether.dialogue = {
     this.npc = npc; Aether.panel.who = npc;
     this.story = Object.values(Aether.quests).some(q => q.category === 'Main' && (q.giver === npc.id || q.turnIn === npc.id));
     const data = Aether.talk[npc.id];
-    const img = this.el.querySelector('img');
-    img.hidden = !!npc.object;
+    const face = this.el.querySelector('#talk-face');
+    face.hidden = !!npc.object;
     this.el.classList.toggle('plain', !!npc.object);
-    if (!npc.object) img.src = Aether.sprites.portrait({ ...Aether.defaultAppearance, outfit: 'tunic', accessory: 'none', ...npc.look }).toDataURL();
+    // Drawn straight onto the box: exporting it as a picture is blocked when the game is opened from a folder.
+    if (!npc.object) face.getContext('2d').drawImage(Aether.sprites.portrait({ ...Aether.defaultAppearance, outfit: 'tunic', accessory: 'none', ...npc.look }), 0, 0);
     this.el.hidden = false;
     if (npc.object) return this.pages(npc.lines, '', [this.leave('Close')]);
     const count = this.visits[npc.id] = (this.visits[npc.id] || 0) + 1;
-    const hello = count === 1 ? data.hello[0] : data.hello[1 + (count - 2) % (data.hello.length - 1)];
+    const hello = count === 1 || data.hello.length < 2 ? data.hello[0] : data.hello[1 + (count - 2) % (data.hello.length - 1)];
     this.say(Aether.activities.greeting(npc, hello), '', this.menuChoices());
   },
 

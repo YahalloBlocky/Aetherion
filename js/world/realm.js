@@ -15,7 +15,7 @@
     sword: [['sword', 'bow', 'staff', 'daggers', 'mace', 'spear', 'bulwark', 'gauntlets', 'greatsword', 'axe', 'crossbow', 'spellbook'],
       ['silver_sword', 'silver_bow', 'silver_staff', 'silver_daggers', 'silver_mace', 'silver_spear', 'silver_bulwark', 'silver_gauntlets', 'silver_greatsword', 'silver_axe', 'silver_crossbow', 'silver_spellbook'],
       ['dawn_sword', 'dawn_bow', 'dawn_staff', 'dawn_daggers', 'dawn_mace', 'dawn_spear', 'dawn_bulwark', 'dawn_gauntlets', 'dawn_greatsword', 'dawn_axe', 'dawn_crossbow', 'dawn_spellbook']],
-    armor: [['leather_cap', 'padded_vest', 'pelt_legs'], ['iron_helm', 'chain_mail', 'iron_greaves', 'iron_boots'], ['dawn_helm', 'dawn_mail', 'dawn_greaves', 'dawn_boots']],
+    armor: [['leather_cap', 'padded_vest', 'leather_gloves', 'pelt_legs'], ['iron_helm', 'chain_mail', 'iron_gloves', 'iron_greaves', 'iron_boots'], ['dawn_helm', 'dawn_mail', 'dawn_gloves', 'dawn_greaves', 'dawn_boots']],
     bag: [['potion', 'ether'], ['potion', 'ether', 'hi_potion', 'hi_ether'], ['hi_potion', 'hi_ether', 'elixir']],
     potion: [['potion', 'ether'], ['potion', 'ether', 'hi_potion', 'hi_ether'], ['hi_potion', 'hi_ether', 'elixir']],
     mug: [['bread', 'stew'], ['bread', 'stew', 'feast'], ['stew', 'feast']],

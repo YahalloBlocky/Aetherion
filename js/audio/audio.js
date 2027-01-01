@@ -133,7 +133,23 @@ Aether.audio = {
     victory: { root: 55, scale: 'major', chords: [0, 3, 4, 0], beat: 0.22, lead: 'square', bells: 0.85, drums: 0.4 }
   },
   SCALES: { major: [0, 2, 4, 5, 7, 9, 11], minor: [0, 2, 3, 5, 7, 8, 10], dorian: [0, 2, 3, 5, 7, 9, 10], phrygian: [0, 1, 3, 5, 7, 8, 10] },
-  setMood(mood) { if (mood !== this.mood) { this.mood = mood; this.beatNo = 0; } },
+  // Each mood plays through its own fader, so one melts into the next.
+  setMood(mood) {
+    if (mood === this.mood) return;
+    this.mood = mood; this.beatNo = 0;
+    this.fadeTrack();
+  },
+  fadeTrack() {
+    if (!this.ctx) return;
+    const t = this.ctx.currentTime, old = this.track;
+    this.track = this.ctx.createGain();
+    this.track.gain.setValueAtTime(0.0001, t); this.track.gain.linearRampToValueAtTime(1, t + 1.6);
+    this.track.connect(this.musicOut);
+    if (old) {
+      old.gain.cancelScheduledValues(t); old.gain.setValueAtTime(old.gain.value, t); old.gain.linearRampToValueAtTime(0.0001, t + 1.6);
+      setTimeout(() => old.disconnect(), 2200);
+    }
+  },
 
   // Which mood fits where you are standing?
   moodFor(map) {
@@ -149,18 +165,20 @@ Aether.audio = {
     if (!c || c.state !== 'running') return;
     if (Aether.settings.data.mute) return;
     const m = this.MOODS[this.mood] || this.MOODS.village, scale = this.SCALES[m.scale];
+    if (!this.track) this.fadeTrack();
+    const out = this.track;
     if (this.next < c.currentTime) this.next = c.currentTime + 0.05;
     const note = (degree, octave = 0) => 440 * 2 ** ((m.root + scale[((degree % 7) + 7) % 7] + 12 * (Math.floor(degree / 7) + octave) - 69) / 12);
     while (this.next < c.currentTime + 0.3) {
       const t = this.next, s = this.beatNo++, chord = m.chords[Math.floor(s / 8) % m.chords.length];
-      if (s % 8 === 0) for (const k of [0, 2, 4]) this.tone(this.musicOut, t, note(chord + k), m.beat * 8, { type: 'sine', gain: 0.07, attack: m.beat });
-      if (s % 4 === 0) this.tone(this.musicOut, t, note(chord, -1), m.beat * 2.2, { type: 'triangle', gain: 0.16, attack: 0.02 });
+      if (s % 8 === 0) for (const k of [0, 2, 4]) this.tone(out, t, note(chord + k), m.beat * 8, { type: 'sine', gain: 0.07, attack: m.beat });
+      if (s % 4 === 0) this.tone(out, t, note(chord, -1), m.beat * 2.2, { type: 'triangle', gain: 0.16, attack: 0.02 });
       // a melody that repeats every 32 steps, so it sounds like a tune and not noise
       const r = Aether.art.noise(s % 32, this.mood.length, 3);
-      if (r < m.bells) this.tone(this.musicOut, t, note(chord + [0, 2, 4, 5, 7, 2, 4, 1][Math.floor(r / m.bells * 8)], 1), m.beat * (s % 2 ? 1 : 1.8), { type: m.lead, gain: m.lead === 'sine' || m.lead === 'triangle' ? 0.1 : 0.035, attack: 0.02 });
+      if (r < m.bells) this.tone(out, t, note(chord + [0, 2, 4, 5, 7, 2, 4, 1][Math.floor(r / m.bells * 8)], 1), m.beat * (s % 2 ? 1 : 1.8), { type: m.lead, gain: m.lead === 'sine' || m.lead === 'triangle' ? 0.1 : 0.035, attack: 0.02 });
       if (m.drums) {
-        if (s % 4 === 0) this.tone(this.musicOut, t, 110, 0.14, { type: 'sine', gain: 0.3 * m.drums, to: 45 });
-        if (s % 4 === 2) this.hiss(this.musicOut, t, 0.1, { from: 2000, gain: 0.2 * m.drums });
+        if (s % 4 === 0) this.tone(out, t, 110, 0.14, { type: 'sine', gain: 0.3 * m.drums, to: 45 });
+        if (s % 4 === 2) this.hiss(out, t, 0.1, { from: 2000, gain: 0.2 * m.drums });
       }
       this.next += m.beat;
     }

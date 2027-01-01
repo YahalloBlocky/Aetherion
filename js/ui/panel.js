@@ -8,9 +8,11 @@ Aether.panel = {
     try { this.values = localStorage.getItem('aetherion.values') === '1'; } catch { this.values = false; }
     this.el = document.getElementById('panel');
     this.body = document.getElementById('panel-body');
+    this.initDrag();
+    this.el.addEventListener('input', e => { if (e.target.dataset.set) Aether.settings.slide(e.target); });
     this.el.addEventListener('click', e => {
       const b = e.target.closest('[data-act]');
-      if (!b) return;
+      if (!b || performance.now() - (this.dragged || 0) < 350) return; // the end of a drag is not a tap
       const P = Aether.progress, arg = b.dataset.arg, J = Aether.journal, S = Aether.social;
       const actions = {
         close: () => Aether.menu.toggle(false),
@@ -21,7 +23,7 @@ Aether.panel = {
         use: () => P.use(arg), sell: () => P.sell(arg),
         questtab: () => { this.questTab = arg; },
         track: () => { Aether.settings.data.track = arg; Aether.settings.store(); },
-        sort: () => { this.sortBy = this.SORTS[(this.SORTS.indexOf(this.sortBy) + 1) % this.SORTS.length]; },
+        sort: () => this.sortBag(),
         discard: () => { // two taps, so nothing is lost by accident
           if (this.discarding !== arg) this.discarding = arg;
           else { this.discarding = null; delete P.data.bag[arg]; P.changed(true); }
@@ -29,7 +31,7 @@ Aether.panel = {
         stat: () => P.spendStat(arg), skill: () => P.upgradeSkill(arg),
         learn: () => P.learn(arg), passive: () => P.learnPassive(),
         slot: () => { const [n, id] = arg.split(':'); P.setSlot(+n, id); },
-        values: () => { this.values = !this.values; try { localStorage.setItem('aetherion.values', this.values ? '1' : '0'); } catch { /* fine */ } },
+        values: () => { this.values = !this.values; try { localStorage.setItem('aetherion.values', this.values ? '1' : '0'); } catch { /* fine */ } Aether.settings.store(); },
         deposit: () => P.deposit(arg), withdraw: () => P.withdraw(arg),
         buy: () => P.buy(arg), craft: () => P.craft(arg), rest: () => P.rest(Aether.multiplayer.map),
         accept: () => J.accept(arg), finish: () => J.finish(arg),
@@ -37,8 +39,6 @@ Aether.panel = {
         friendyes: () => S.answerFriend(arg, true), friendno: () => S.answerFriend(arg, false),
         set: () => Aether.settings.change(arg),
         turn: () => { this.dollDir = (this.dollDir + 1) % 4; },
-        editlook: () => { this.editLook = !this.editLook; },
-        lookprev: () => P.changeLook(arg, -1), looknext: () => P.changeLook(arg, 1),
         join: () => S.answerInvite(arg, true), nojoin: () => S.answerInvite(arg, false),
         leaveparty: () => S.leaveParty(), block: () => S.block(arg), report: () => S.report(arg),
         chat: () => { Aether.menu.toggle(false); Aether.dialogue.open(this.who); },
@@ -81,55 +81,42 @@ Aether.panel = {
 
   status() {
     const P = Aether.progress, s = P.current, d = P.data;
-    const type = P.weaponType(), show = this.values;
+    const type = P.weaponType(), show = this.values, pct = v => Math.round(v * 100) + '%';
     return `<p><b>Lv ${P.level} ${P.className()}</b> · EXP ${d.exp}/${P.expNeeded()} · Gold ${d.gold}</p>
       <p>${P.weaponName()} mastery ${P.masteryLevel()} (+${P.masteryLevel(type) - 1}% damage) · Stat points: <b>${d.statPoints}</b>${d.mark ? ' · <span class="down">Voidmark curse</span>' : ''}</p>
       <div class="chips">${this.button('values', '', show ? 'Hide values' : 'Show values', show ? 'class="on"' : '')}</div>
       <div class="grid2">${P.STATS.map(k => `<div class="row-line"><img class="stat" src="${Aether.icons.stat(k)}" alt=""><b>${P.NAMES[k]} · Lv ${1 + (d.points[k] || 0)}<small>${show ? 'Value ' + s[k] + ' · ' : ''}${P.HELP[k]}</small></b>
         ${this.button('stat', k, '+', d.statPoints ? '' : 'disabled')}</div>`).join('')}</div>
-      ${show ? `<p>From level and gear: ATK ${s.atk} · DEF ${s.def} · MATK ${s.matk} · MDEF ${s.mdef}</p>` : ''}`;
-  },
-
-  inventory() {
-    const P = Aether.progress;
-    const group = item => ['head', 'chest', 'legs', 'feet'].includes(item.type) ? 'armor' : item.type;
-    const ids = Object.keys(P.data.bag).filter(id => this.filter === 'all' || group(Aether.items[id]) === this.filter);
-    if (!ids.includes(this.selected)) this.selected = null;
-    if (this.discarding !== this.selected) this.discarding = null;
-    const rank = Object.keys(Aether.RARITY);
-    ids.sort((a, b) => { const x = Aether.items[a], y = Aether.items[b];
-      return (this.sortBy === 'Rarity' ? rank.indexOf(y.rarity) - rank.indexOf(x.rarity) : this.sortBy === 'Type' ? x.type.localeCompare(y.type) : 0) || x.name.localeCompare(y.name); });
-    let html = `<div class="chips">${Object.entries(this.FILTERS).map(([k, v]) => this.button('filter', k, v, k === this.filter ? 'class="on"' : '')).join('')}${this.button('sort', '', 'Sort: ' + this.sortBy)}</div>`;
-    const slots = ids.map(id => { const i = Aether.items[id];
-      return this.button('select', id, `<img src="${Aether.icons.item(id)}" alt="${i.name}">${P.data.bag[id] > 1 ? `<small>${P.data.bag[id]}</small>` : ''}`,
-        `class="slot${id === this.selected ? ' on' : ''}" style="border-color:${Aether.RARITY[i.rarity]}" title="${i.name}"`); }).join('') +
-      '<span class="slot empty"></span>'.repeat(Math.max(0, 24 - ids.length));
-    const side = this.selected ? this.detail(Aether.items[this.selected]) : '<div class="detail"><span>Tap an item to see it.</span></div>';
-    return html + `<div class="bag"><div><div class="slots">${slots}</div><p class="gold">● ${P.data.gold} gold · Gear ${Aether.extras.gearCount()}/${Aether.extras.GEAR_LIMIT}</p></div>${side}</div>`;
+      <div class="detail"><b>What Dexterity ${s.dex} does with your ${P.weaponName()}</b>
+        <small>Basic attacks ${pct(s.attackSpeed)} faster (up to 25%). Weakest hit ${Math.round(s.steady * 100)}% of normal (strongest 110%). Arrows and weapon projectiles ${pct(s.shotSpeed - 1)} faster.
+        ${P.FINESSE.includes(type) ? '+0.8 attack per point, plus extra critical chance' + (type === 'daggers' ? ' and cheaper dodging.' : '.') : '+0.35 attack per point. Strength is still the main damage stat.'}
+        There is no random miss or auto-dodge: aiming and dodging are up to you.</small></div>
+      ${show ? `<p>From level and gear: ATK ${s.atk} · DEF ${s.def} · MATK ${s.matk} · MDEF ${s.mdef} · Critical ${pct(s.crit)}</p>` : ''}`;
   },
 
   detail(item) {
     const P = Aether.progress;
     let compare = '';
-    if (P.SLOTS.includes(item.type)) {
+    const worn = P.data.equip[item.type] === item.id && !P.data.bag[item.id];
+    if (worn) compare = 'You are wearing this.';
+    else if (P.SLOTS.includes(item.type)) {
       const now = P.stats(), then = P.stats({ ...P.data.equip, [item.type]: item.id });
       compare = P.SHOWN.filter(k => now[k] !== then[k]).map(k =>
         `<span class="${then[k] > now[k] ? 'up' : 'down'}">${k.toUpperCase()} ${now[k]} → ${then[k]}</span>`).join(' ') || 'No stat change';
     }
     const cls = item.weapon ? ' · ' + Aether.WEAPON_NAMES[item.weapon] + ' weapon, mastery ' + P.masteryLevel(item.weapon) : '';
     return `<div class="detail"><img class="big" src="${Aether.icons.item(item.id)}" alt="" style="border-color:${Aether.RARITY[item.rarity]}"><b style="color:${Aether.RARITY[item.rarity]}">${item.name}</b>
-      <small>${item.rarity} ${item.type}${cls}${item.level ? ' · needs Lv ' + item.level : ''}</small>
+      <small>${item.rarity} ${this.SLOT_NAMES[item.type] || item.type}${cls}${item.level ? ' · needs Lv ' + item.level : ''}</small>
       <span>${item.desc} ${this.statLine(item.stats)}</span><span>${compare}</span>
-      <div class="chips">
+      <div class="chips">${worn ? this.button('unequip', item.type, 'Take off') : `
         ${P.SLOTS.includes(item.type) ? this.button('equip', item.id, 'Equip', P.level < (item.level || 1) ? 'disabled' : '') : ''}
         ${item.type === 'consumable' ? this.button('use', item.id, 'Use') : ''}
         ${item.type !== 'quest' ? this.button('sell', item.id, 'Sell for ' + item.price) : ''}
-        ${item.type !== 'quest' ? this.button('discard', item.id, this.discarding === item.id ? 'Tap again to throw away' : 'Discard', this.discarding === item.id ? 'class="danger"' : '') : ''}
+        ${item.type !== 'quest' ? this.button('discard', item.id, this.discarding === item.id ? 'Tap again to throw away' : 'Discard', this.discarding === item.id ? 'class="danger"' : '') : ''}`}
       </div></div>`;
   },
 
-  dollDir: 0, editLook: false,
-  LOOK_NAMES: { body: 'Body', skin: 'Skin', hairStyle: 'Hairstyle', hair: 'Hair color', eyes: 'Eyes', outfit: 'Clothing', shirt: 'Top color', pants: 'Pants color', accessory: 'Accessory', trim: 'Accessory color' },
+  dollDir: 0,
 
   equipment() {
     const P = Aether.progress;
@@ -138,20 +125,14 @@ Aether.panel = {
     const slots = P.SLOTS.map(slot => {
       const item = Aether.items[P.data.equip[slot]];
       return `<div class="row-line slim">${item ? `<img class="icon" src="${Aether.icons.item(item.id)}" alt="" style="border-color:${Aether.RARITY[item.rarity]}">` : '<i class="icon"></i>'}
-        <b style="color:${item ? Aether.RARITY[item.rarity] : '#8a93b0'}">${item ? item.name : 'No ' + slot}<small>${item ? this.statLine(item.stats) : 'Pick one in Inventory'}</small></b>
+        <b style="color:${item ? Aether.RARITY[item.rarity] : '#8a93b0'}">${item ? item.name : 'No ' + this.SLOT_NAMES[slot].toLowerCase()}<small>${item ? this.statLine(item.stats) : 'Pick one in Inventory'}</small></b>
         ${item ? this.button('unequip', slot, 'Remove') : ''}</div>`;
-    }).join('');
-    const look = P.data.look || P.character.appearance;
-    const options = Object.entries(Aether.lookOptions).map(([key, choices]) => {
-      const choice = choices.find(c => c.value === look[key]) || choices[0];
-      return `<div class="option"><span>${this.LOOK_NAMES[key]}</span>${this.button('lookprev', key, '&lt;')}
-        <output>${choice.value[0] === '#' ? `<i style="background:${choice.value}"></i>` : ''}<b>${choice.label}</b></output>${this.button('looknext', key, '&gt;')}</div>`;
     }).join('');
     this.animateDoll();
     return `<div class="outfit">
       <div class="doll"><canvas id="doll" width="160" height="208"></canvas>
-        ${this.button('turn', '', 'Turn')}${this.button('editlook', '', this.editLook ? 'Show gear' : 'Change look', this.editLook ? 'class="on"' : '')}</div>
-      <div class="doll-side">${this.editLook ? options : `<p><b>${P.className()}</b> · Mastery: ${used || 'none yet'}</p>` + slots}</div></div>`;
+        ${this.button('turn', '', 'Turn')}</div>
+      <div class="doll-side"><p><b>${P.className()}</b> · Mastery: ${used || 'none yet'}</p>${slots}</div></div>`;
   },
 
   // The character breathes and turns on the Equipment screen.

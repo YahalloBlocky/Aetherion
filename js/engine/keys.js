@@ -59,7 +59,7 @@ Aether.keys = {
   finish(code) {
     const action = this.waiting;
     this.waiting = null;
-    if (code) this.bind(action, code);
+    if (code) { this.bind(action, code); Aether.settings.store(); }
     Aether.panel.render();
   },
   // If another action already uses this key, the two swap.

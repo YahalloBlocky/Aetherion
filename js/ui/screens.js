@@ -53,6 +53,7 @@ Aether.screens = {
     Aether.accounts.onChange(async user => {
       const mine = ++request;
       this.userId = user ? user.uid : null;
+      Aether.settings.login(this.userId);
       this.saved = null;
       if (!user) { this.busy(false); this.showTitle(); return; }
       this.status('Loading your character...');
@@ -92,7 +93,7 @@ Aether.screens = {
     if (!c || !c.name) return this.openCreator();
     this.showTitle('card');
     const id = (c.save && c.save.cls) || c.cls;
-    const look = Aether.characters.cleanLook((c.save && c.save.look) || c.appearance);
+    const look = { ...Aether.characters.cleanLook((c.save && c.save.look) || c.appearance), cls: id };
     const info = document.createElement('p');
     info.textContent = `Lv ${(c.save && c.save.level) || c.level || 1} ${id ? Aether.classes[id].name : ''}`;
     const name = document.createElement('b'); name.textContent = c.name;
@@ -157,11 +158,11 @@ Aether.screens = {
     this.show('create');
   },
 
-  // A class suggests an outfit, but never overwrites something you chose yourself.
+  // The class only decides stats, skills and the starting weapon; the outfit is yours.
   pickClass(id) {
     this.cls = id;
     const c = Aether.classes[id];
-    for (const [key, value] of Object.entries({ ...Aether.defaultAppearance, ...c.look }))
+    for (const [key, value] of Object.entries(Aether.defaultAppearance))
       if (!this.touched.has(key)) this.look[key] = value;
     for (const b of this.$('create-classes').children) b.classList.toggle('on', b.dataset.id === id);
     const names = { hp: 'HP', mp: 'MP', atk: 'Attack', def: 'Defense', matk: 'Magic', mdef: 'Resist', agi: 'Agility', tec: 'Technique' };
@@ -175,18 +176,19 @@ Aether.screens = {
 
   // Colors are swatches; everything else is "< Choice >".
   buildOptions() {
-    const titles = { body: 'Body', skin: 'Skin', hairStyle: 'Hairstyle', hair: 'Hair color', eyes: 'Eyes',
-      outfit: 'Clothing', shirt: 'Top color', pants: 'Pants color', accessory: 'Accessory', trim: 'Acc. color' };
+    const titles = { style: 'Outfit', hairStyle: 'Hairstyle', faceShape: 'Face shape', skin: 'Skin', hair: 'Hair color', eyes: 'Eye color', outfit: 'Outfit color', pants: 'Pants', boots: 'Boots', build: 'Build', height: 'Height', head: 'Headwear', extra: 'Accessory', mark: 'Face mark' };
     this.rows = {};
     const set = (key, value) => { this.look[key] = value; this.touched.add(key); this.refreshOptions(); };
     for (const [key, choices] of Object.entries(Aether.lookOptions)) {
-      const row = document.createElement('div'), colors = choices[0].value[0] === '#';
+      if (choices.length < 2) continue; // nothing to choose
+      const row = document.createElement('div'), colors = choices[1].value[0] === '#';
       row.className = 'option' + (colors ? ' swatches' : '');
       if (colors) {
         row.innerHTML = `<span>${titles[key]}</span><div class="sw"></div>`;
         row.lastChild.append(...choices.map(c => {
           const b = document.createElement('button');
-          b.type = 'button'; b.dataset.value = c.value; b.style.background = c.value;
+          b.type = 'button'; b.dataset.value = c.value;
+          b.style.background = c.value === 'original' ? 'linear-gradient(135deg,#fff 0 45%,#c0353b 45% 55%,#fff 55%)' : c.value;
           b.title = c.label; b.setAttribute('aria-label', titles[key] + ': ' + c.label);
           b.onclick = () => set(key, c.value);
           return b;
@@ -208,6 +210,7 @@ Aether.screens = {
   refreshOptions() {
     for (const [key, choices] of Object.entries(Aether.lookOptions)) {
       const row = this.rows[key];
+      if (!row) continue;
       if (row.classList.contains('swatches')) for (const b of row.lastChild.children) b.classList.toggle('on', b.dataset.value === this.look[key]);
       else row.querySelector('b').textContent = (choices.find(c => c.value === this.look[key]) || choices[0]).label;
     }
@@ -217,7 +220,7 @@ Aether.screens = {
   drawPreview() {
     const g = this.$('preview').getContext('2d');
     g.clearRect(0, 0, 160, 208);
-    g.drawImage(Aether.sprites.frame({ ...this.look, gw: Aether.classes[this.cls].weapon }, this.previewDir, 0), 0, 0);
+    g.drawImage(Aether.sprites.frame({ ...this.look, gw: Aether.classes[this.cls].weapon, cls: this.cls }, this.previewDir, 0), 0, 0);
   },
 
   randomise() {
@@ -235,7 +238,7 @@ Aether.screens = {
     if (problem) { this.message('create-msg', problem); return; }
     this.message('create-msg', '');
     if (document.activeElement) document.activeElement.blur();
-    this.$('confirm-text').textContent = `${name}, the ${Aether.classes[this.cls].name}. You can change your looks later. Your name and class stay with this character.`;
+    this.$('confirm-text').textContent = `${name}, the ${Aether.classes[this.cls].name}. Your name, class and appearance are permanent. Equipment can change at any time.`;
     this.$('confirm-box').hidden = false;
   },
 

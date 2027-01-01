@@ -19,12 +19,16 @@
         },
         "host": {
           ".read": "auth != null",
-          ".write": "auth != null && ((newData.val() === auth.uid && (!data.exists() || !root.child('rooms/' + $map + '/players/' + data.val()).exists())) || (!newData.exists() && data.val() === auth.uid))"
+          ".write": "auth != null && ((newData.val() === auth.uid && (!data.exists() || !root.child('rooms/' + $map + '/players/' + data.val()).exists() || (root.child('rooms/' + $map + '/players/' + auth.uid).exists() && (!root.child('rooms/' + $map + '/beat').exists() || root.child('rooms/' + $map + '/beat').val() < now - 5000)))) || (!newData.exists() && data.val() === auth.uid))"
+        },
+        "beat": {
+          ".read": "auth != null",
+          ".write": "auth != null && root.child('rooms/' + $map + '/host').val() === auth.uid"
         },
         "mon": {
           ".read": "auth != null",
           ".write": "auth != null && root.child('rooms/' + $map + '/host').val() === auth.uid",
-          ".validate": "newData.isString() && newData.val().length <= 2000"
+          ".validate": "newData.isString() && newData.val().length <= 8000"
         },
         "hits": {
           ".read": "auth != null && root.child('rooms/' + $map + '/host').val() === auth.uid",

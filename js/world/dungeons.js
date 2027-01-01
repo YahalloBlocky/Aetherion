@@ -88,16 +88,33 @@ Aether.buildDungeon = function (id) {
     art.rect(g, '#0005', x * T + ((x + y) % 2 ? 5 : 11), y * T, 0.5, T);
   }
 
-  let pulled = 0;
   return {
-    id, def, name: def.name, ground, solid, objects, picture, npcs, nodes, exits: [exit], traps,
+    id, def, name: def.name, ground, solid, objects, picture, npcs, nodes, exits: [exit],
     entry: () => spawn, spawn, pixelWidth: W * T, pixelHeight: H * T,
+    ...Aether.dungeonParts(traps, gates, runes, () => {
+      for (const gate of gates) { solid[gate.y][gate.x] = 0; objects.splice(objects.indexOf(gate.o), 1); }
+    }),
+    isBlocked(left, top, right, bottom) {
+      for (let y = Math.floor(top / T); y <= Math.floor((bottom - 0.001) / T); y++)
+        for (let x = Math.floor(left / T); x <= Math.floor((right - 0.001) / T); x++)
+          if (x < 0 || y < 0 || x >= W || y >= H || solid[y][x]) return true;
+      return false;
+    }
+  };
+};
+
+// Rune stones and spike traps work the same in every dungeon.
+Aether.dungeonParts = function (traps, gates, runes, openGate) {
+  const T = 16, art = Aether.art, tiles = Aether.tiles;
+  let pulled = 0, open = !gates.length;
+  return {
+    traps,
     pull(rune) {
-      if (!gates.length) return 'The way is already open.';
+      if (open) return 'The way is already open.';
       if (rune.rune !== pulled) { pulled = 0; for (const r of runes) r.o.image = tiles.prop('rune').image; return 'The stones go dark. Wrong order: start with stone I.'; }
       rune.o.image = tiles.prop('runelit').image;
       if (++pulled < runes.length) return 'The first stone wakes. Find stone II.';
-      for (const gate of gates.splice(0)) { solid[gate.y][gate.x] = 0; objects.splice(objects.indexOf(gate.o), 1); }
+      open = true; openGate();
       return 'Somewhere ahead, a great door grinds open.';
     },
     // Spike traps run on the clock, so everyone sees the same rhythm.
@@ -111,12 +128,6 @@ Aether.buildDungeon = function (id) {
         }
       }
     },
-    drawTraps(g) { for (const trap of traps) { const state = this.trapState(trap), p = tiles.prop('spikes' + state); art.draw(g, p.image, trap.x * T + p.dx, trap.y * T + p.dy); } },
-    isBlocked(left, top, right, bottom) {
-      for (let y = Math.floor(top / T); y <= Math.floor((bottom - 0.001) / T); y++)
-        for (let x = Math.floor(left / T); x <= Math.floor((right - 0.001) / T); x++)
-          if (x < 0 || y < 0 || x >= W || y >= H || solid[y][x]) return true;
-      return false;
-    }
+    drawTraps(g) { for (const trap of traps) { const state = this.trapState(trap), p = tiles.prop('spikes' + state); art.draw(g, p.image, trap.x * T + p.dx, trap.y * T + p.dy); } }
   };
 };

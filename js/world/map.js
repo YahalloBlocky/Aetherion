@@ -142,7 +142,7 @@ Aether.buildMap = function (id) {
   const npcs = (def.npcs || []).map(([npc, x, y]) => {
     const data = Aether.npcs[npc], n = { ...data, id: npc, x: (x + 0.5) * T, y: (y + 0.8) * T };
     if (data.object) { const p = tiles.prop(data.object); n.image = p.image; block(x, y); }
-    else n.sheet = Aether.sprites.build({ ...Aether.defaultAppearance, ...data.look });
+    else n.sheet = Aether.sprites.build({ ...Aether.defaultAppearance, ...data.look, ...Aether.heroArt.villager(id, data) });
     return n;
   });
 

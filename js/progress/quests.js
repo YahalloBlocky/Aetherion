@@ -77,13 +77,17 @@ Aether.journal = {
     Aether.save.mark(false);
   },
 
-  toast(text) {
+  toast(text, kind) {
+    kind = kind || (/quest|Discovered|Trial/i.test(text) ? 'quest' : /^(You got|You caught|Forged)/.test(text) ? 'loot' :
+      /Level up|mastery|skill/i.test(text) ? 'level' : 'system');
+    const set = Aether.settings.data.notify;
+    if (set[kind] === false) return;
     const el = document.getElementById('toast');
     this.queue = (this.queue || []).concat(text).slice(-3);
     el.textContent = this.queue.join('\n');
     el.hidden = false;
     clearTimeout(this.timer);
-    this.timer = setTimeout(() => { el.hidden = true; this.queue = []; }, 3500);
+    this.timer = setTimeout(() => { el.hidden = true; this.queue = []; }, set.secs * 1000);
   },
 
   // Which place a villager or monster is found in.
@@ -113,7 +117,7 @@ Aether.journal = {
     const start = outside(from), end = outside(to);
     if (M[from].indoor) return 'Step outside';
     if (start === end) return 'Enter: ' + (M[to].short || M[to].name);
-    const sides = { N: 'north', S: 'south', E: 'east', W: 'west' };
+    const sides = { N: 'north', S: 'south', E: 'east', W: 'west', P: 'up' };
     const seen = new Set([start]), queue = Object.entries(M[start].exits).map(([side, id]) => [id, side, id]);
     queue.forEach(step => seen.add(step[0]));
     while (queue.length) {

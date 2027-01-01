@@ -12,6 +12,7 @@
     if (s.boost || s.rush || s.taunt) return 'buff';
     if (/fire|flame|meteor|ember|burn/.test(n)) return 'fire';
     if (/frost|ice|glacial|snow/.test(n)) return 'ice';
+    if (/lightning|thunder|shock|storm|volt/.test(n)) return 'lightning';
     if (/holy|light|smite|sanct|radiant|aegis/.test(n)) return 'holy';
     if (/star|arcane|glyph|page|spark|bolt/.test(n) && s.magic) return 'arcane';
     return s.magic ? 'arcane' : 'steel';
@@ -21,6 +22,7 @@
     ward:   { cast: (a, o, t, f) => { a.tone(o, t, f / 2, 0.45, { type: 'triangle', gain: 0.22 }); a.tone(o, t + 0.05, f * 1.5, 0.4, { type: 'sine', gain: 0.1 }); }, hit: (a, o, t, f) => a.tone(o, t, f, 0.12, { type: 'triangle', gain: 0.12 }) },
     buff:   { cast: (a, o, t, f) => { a.tone(o, t, f / 2, 0.3, { type: 'sawtooth', gain: 0.1, to: f * 1.5 }); a.hiss(o, t, 0.3, { from: 400, to: 3000, gain: 0.12 }); }, hit: (a, o, t, f) => a.tone(o, t, f / 2, 0.1, { type: 'square', gain: 0.08 }) },
     fire:   { cast: (a, o, t, f) => { a.hiss(o, t, 0.4, { from: 200, to: 1600, gain: 0.35, type: 'lowpass', attack: 0.06 }); a.tone(o, t, f / 3, 0.3, { type: 'sawtooth', gain: 0.08, to: f }); }, hit: (a, o, t, f) => { a.hiss(o, t, 0.3, { from: 1800, to: 120, gain: 0.4, type: 'lowpass' }); a.tone(o, t, f / 5, 0.25, { type: 'sine', gain: 0.25, to: 35 }); } },
+    lightning: { cast: (a, o, t, f) => { for (let i = 0; i < 4; i++) a.hiss(o, t + i * 0.035, 0.05, { from: 3000 + i * 1500, gain: 0.3, q: 7 }); a.tone(o, t, f * 6, 0.18, { type: 'sawtooth', gain: 0.07, to: f }); }, hit: (a, o, t, f) => { a.hiss(o, t, 0.22, { from: 8000, to: 300, gain: 0.45 }); a.tone(o, t, f / 3, 0.2, { type: 'square', gain: 0.14, to: 30 }); } },
     ice:    { cast: (a, o, t, f) => [3, 4, 5.3].forEach((m, i) => a.tone(o, t + i * 0.04, f * m, 0.22, { type: 'triangle', gain: 0.09 })), hit: (a, o, t, f) => { a.hiss(o, t, 0.18, { from: 7000, to: 3000, gain: 0.25, q: 4 }); a.tone(o, t, f * 4, 0.1, { type: 'triangle', gain: 0.1, to: f * 2 }); } },
     holy:   { cast: (a, o, t, f) => [1, 1.5, 2, 3].forEach(m => a.tone(o, t, f * m, 0.5, { type: 'sine', gain: 0.09, attack: 0.08 })), hit: (a, o, t, f) => { a.tone(o, t, f * 3, 0.3, { type: 'sine', gain: 0.14 }); a.hiss(o, t, 0.12, { from: 5000, gain: 0.14 }); } },
     arcane: { cast: (a, o, t, f) => { a.tone(o, t, f, 0.28, { type: 'sine', gain: 0.2, to: f * 2.6 }); a.tone(o, t + 0.03, f * 1.5, 0.25, { type: 'square', gain: 0.04, to: f * 4 }); }, hit: (a, o, t, f) => { a.tone(o, t, f * 2, 0.18, { type: 'sine', gain: 0.18, to: f / 2 }); a.hiss(o, t, 0.12, { from: 2500, to: 600, gain: 0.2 }); } },

@@ -98,42 +98,8 @@
       Aether.journal.toast('Trial over: ' + t.score + ' posts' + (t.score > best ? ', a new best' : '') + (reward ? '. You earned ' + reward + ' gold.' : '.'));
     },
 
-    // Villagers drift to the lamps in the evening and go back in the morning.
-    routine(map, dt) {
-      if (map.def.indoor || !map.def.safe) return;
-      const dark = Aether.sky.isNight();
-      if (map.dark !== dark) {
-        const first = map.dark === undefined;
-        map.dark = dark;
-        map.npcs.forEach((n, i) => {
-          if (n.object) return;
-          n.day = n.day || { x: n.x, y: n.y };
-          let goal = n.day;
-          if (dark && map.lights.length) {
-            const lamp = map.lights.reduce((a, b) => Math.hypot(b.x - n.day.x, b.y - n.day.y) < Math.hypot(a.x - n.day.x, a.y - n.day.y) ? b : a);
-            for (const [dx, dy] of [[((i % 3) - 1) * 14, 24], [16, 18], [-16, 18], [0, 34]]) {
-              const x = lamp.x + dx, y = lamp.y + dy;
-              if (!map.isBlocked(x - 5, y - 5, x + 5, y)) { goal = { x, y }; break; }
-            }
-          }
-          n.goal = goal;
-          if (first) { n.x = goal.x; n.y = goal.y; }
-        });
-      }
-      for (const n of map.npcs) {
-        n.walking = false;
-        if (!n.goal) continue;
-        const dx = n.goal.x - n.x, dy = n.goal.y - n.y, far = Math.hypot(dx, dy);
-        if (far < 1) continue;
-        const step = Math.min(far, 24 * dt), x = n.x + dx / far * step, y = n.y + dy / far * step;
-        if (map.isBlocked(x - 4, y - 4, x + 4, y)) { n.x = n.goal.x; n.y = n.goal.y; continue; } // no clean path
-        n.x = x; n.y = y; n.walking = true;
-        n.facing = Math.abs(dx) > Math.abs(dy) ? (dx < 0 ? 'left' : 'right') : dy < 0 ? 'up' : 'down';
-      }
-    },
-
     update(dt, map, player, button) {
-      this.routine(map, dt);
+      Aether.npcLife.update(map, dt, player);
       if (this.map !== map) { this.map = map; this.fishing = null; if (this.trial) this.endTrial(false); }
       const f = this.fishing;
       if (f) {

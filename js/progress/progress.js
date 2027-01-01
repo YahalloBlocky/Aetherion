@@ -1,12 +1,12 @@
 // Level, stats, bag, equipment, skills and mastery: everything that gets saved.
 Aether.progress = {
   MAX_LEVEL: 100,
-  SLOTS: ['weapon', 'head', 'chest', 'legs', 'feet', 'accessory'],
+  SLOTS: ['weapon', 'head', 'chest', 'hands', 'legs', 'feet', 'accessory'],
   STATS: ['hp', 'mp', 'stm', 'str', 'dex', 'agi', 'vit', 'tec', 'luk'], // what you spend points on
   SHOWN: ['hp', 'mp', 'stm', 'str', 'dex', 'agi', 'vit', 'tec', 'luk', 'atk', 'def', 'matk', 'mdef'],
   NAMES: { hp: 'Health Points', mp: 'Magic Points', stm: 'Stamina', str: 'Strength', dex: 'Dexterity', agi: 'Agility', vit: 'Vitality', tec: 'Technique', luk: 'Luck' },
   HELP: { hp: '+10 max HP', mp: '+6 max MP, magic power', stm: '+5 stamina', str: 'Melee damage',
-    dex: 'Attack speed, bows, knives', agi: 'Move and dodge speed', vit: 'Defense and recovery', tec: 'Critical hits', luk: 'Drops and gold' },
+    dex: 'Handling: speed, damage, arrows', agi: 'Move and dodge speed', vit: 'Defense and recovery', tec: 'Critical hits', luk: 'Drops and gold' },
 
   newData() {
     return { cls: '', exp: 0, statPoints: 0, skillPoints: 0, points: {}, gold: 0,
@@ -31,6 +31,7 @@ Aether.progress = {
       for (const [id, n] of Object.entries(raw.bag)) if (Aether.items[id] && whole(n, 999)) d.bag[id] = whole(n, 999);
     }
     for (const [id, n] of Object.entries(raw.bank || {})) if (Aether.items[id] && whole(n, 999)) d.bank[id] = whole(n, 999);
+    if (Array.isArray(raw.order)) d.order = raw.order.slice(0, 160).map(id => Aether.items[id] ? id : ''); // bag arrangement
     for (const id of Object.keys(raw.flags || {}).slice(0, 40)) d.flags[id] = 1;
     for (const slot of this.SLOTS) {
       const item = Aether.items[raw.equip && raw.equip[slot]];
@@ -58,22 +59,7 @@ Aether.progress = {
     // Only keep chests and veins that are still empty (at most an hour ahead).
     for (const [key, until] of Object.entries(raw.nodes || {}).slice(0, 200))
       if (/^[a-z]+:\d+,\d+$/.test(key) && until > Date.now() && until < Date.now() + 3600000) d.nodes[key] = until;
-    if (raw.look && typeof raw.look === 'object') d.look = this.body(raw.look);
     return d;
-  },
-
-  // Only the body and clothing choices, without equipment.
-  body(look) {
-    const clean = Aether.characters.cleanLook(look);
-    return Object.fromEntries(Object.keys(Aether.lookOptions).map(k => [k, clean[k]]));
-  },
-  // Step one appearance option forward or back.
-  changeLook(key, by) {
-    const choices = Aether.lookOptions[key];
-    this.data.look = this.data.look || this.body(this.character.appearance);
-    const i = choices.findIndex(c => c.value === this.data.look[key]);
-    this.data.look[key] = choices[(i + by + choices.length) % choices.length].value;
-    this.changed(true);
   },
 
   // Every skill a class can ever have: 3 starting, 1 learned, 1 from its quest.
@@ -171,12 +157,25 @@ Aether.progress = {
     for (const [k, v] of Object.entries(bonus)) s[k] += v;
     if (this.data.mark) s.hp = Math.round(s.hp * 0.9); // the Voidmark curse
     const weapon = Aether.items[equip.weapon], type = weapon ? weapon.weapon : 'fists';
-    s.atk += (type === 'bow' || type === 'crossbow' || type === 'daggers' ? s.dex : s.str) - 5;
     // Passives: your class (once learned) and the weapon (mastery 10).
     const passive = this.data.cls && this.data.passive ? Aether.classes[this.data.cls].passive.stats : {};
     const perk = this.masteryLevel(type) >= 10 ? Aether.weaponPerks[type] : {};
     for (const bonuses of [passive, perk]) for (const [k, v] of Object.entries(bonuses)) s[k] += v;
+    this.derive(s, type); // uses the totals, so points, gear and passives all count
     return s;
+  },
+
+  // What the totals mean in a fight. Dexterity is the handling stat, for every weapon.
+  FINESSE: ['bow', 'crossbow', 'daggers'],   // for these, Dexterity is the damage stat too
+  derive(s, type) {
+    const dex = Math.max(0, s.dex - 5), finesse = this.FINESSE.includes(type);
+    s.atk += finesse ? Math.round(dex * 0.8) : (s.str - 5) + Math.round(dex * 0.35); // 0.8, as Dexterity also gives speed and crits
+    s.attackSpeed = Math.min(0.25, dex * 0.004);      // shorter pause between basic attacks
+    s.steady = 0.9 + Math.min(0.09, dex * 0.003);     // weakest damage roll; the strongest stays 1.1
+    s.shotSpeed = 1 + Math.min(0.2, dex * 0.004);     // faster arrows and bolts are easier to land
+    const edge = type === 'daggers' ? dex * 0.002 : finesse ? dex * 0.001 : 0;
+    s.crit = Math.min(0.6, s.tec / 100 + edge);
+    s.dodgeCost = Aether.config.DODGE_COST * (1 - (type === 'daggers' ? Math.min(0.25, dex * 0.005) : 0));
   },
 
   // Pushes the stats into the player and combat.
@@ -185,6 +184,7 @@ Aether.progress = {
     p.maxHp = s.hp; p.hp = Math.min(p.hp, s.hp);
     p.maxStamina = s.stm; p.stamina = Math.min(p.stamina, s.stm);
     p.speedBonus = 1 + Math.min(0.25, (s.agi - 5) * 0.004);
+    p.dodgeCost = s.dodgeCost;
     Aether.combat.MAX_MP = s.mp; Aether.combat.mp = Math.min(Aether.combat.mp, s.mp);
     Aether.combat.weapon = this.weaponType();
     // A different weapon: drop whatever the old one was doing.
@@ -192,9 +192,11 @@ Aether.progress = {
     this.heldType = this.weaponType();
     this.fillSlots();
     Aether.controls.setSlots();
-    const look = { ...(this.data.look || this.character.appearance) };
+    // Appearance is chosen once, at character creation. Only equipment changes it afterwards.
+    const look = Aether.characters.cleanLook(this.character.appearance);
     for (const [slot, key] of [['weapon', 'gw'], ['head', 'gh'], ['chest', 'gc'], ['legs', 'gl'], ['feet', 'gf']])
       if (this.data.equip[slot]) look[key] = this.data.equip[slot];
+    look.cls = this.data.cls;
     this.look = look;
     p.setLook(look);
   },
@@ -220,6 +222,8 @@ Aether.progress = {
       this.player.hp = this.player.maxHp; Aether.combat.mp = Aether.combat.MAX_MP;
       Aether.audio.play('level');
       Aether.combat.float(this.player.x, this.player.y - 38, 'Level up! Lv ' + this.level, '#ffe14d', true);
+      Aether.journal.toast('Level up! You are now level ' + this.level + '.', 'level');
+      this.player.cheerUntil = performance.now() + 1400;
     }
     this.changed(up);
   },
@@ -323,8 +327,11 @@ Aether.progress = {
   rest(map) {
     this.data.inn = map;
     this.player.hp = this.player.maxHp; this.player.stamina = this.player.maxStamina; Aether.combat.mp = Aether.combat.MAX_MP;
-    Aether.save.mark(true);
-    Aether.journal.toast('Rested. You will wake here if you fall.');
+    Aether.save.mark(false);
+    Aether.journal.toast('Rested. Saving...');
+    // Saved at once, and only called saved when the database has confirmed it.
+    Aether.save.now().then(result => Aether.journal.toast(result.startsWith('Game saved')
+      ? 'Saved. You will wake at this inn, also after logging in again.' : result));
   },
   spendStat(k) {
     if (this.data.statPoints < 1 || !this.STATS.includes(k)) return;

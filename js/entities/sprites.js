@@ -6,6 +6,7 @@
   const cloth = colors([['Red', '#c0353b'], ['Blue', '#2f55a8'], ['Green', '#3f8a5a'], ['Purple', '#6a449c'],
     ['Gold', '#d29b35'], ['White', '#e8e4da'], ['Black', '#2c2a38']]);
   Aether.lookOptions = {
+    art: [{ label: 'Class art', value: 'class' }, { label: 'Custom', value: 'custom' }],
     body: [{ label: 'Slim', value: 'slim' }, { label: 'Broad', value: 'broad' }],
     skin: colors([['Light', '#f6c9a4'], ['Fair', '#ffdfc6'], ['Tan', '#dca070'], ['Brown', '#a86d46'], ['Deep', '#734732']]),
     hairStyle: words(['spiky', 'short', 'long', 'ponytail', 'shaved']),

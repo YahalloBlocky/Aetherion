@@ -6,11 +6,13 @@ Aether.characters = {
 
   // Keeps only known values, so broken or edited data cannot crash the game.
   cleanLook(look = {}) {
+    look = Aether.modernLook(look || {});
     const clean = {};
     for (const [key, choices] of Object.entries(Aether.lookOptions))
       clean[key] = choices.some(c => c.value === look[key]) ? look[key] : choices[0].value;
     for (const key of ['gw', 'gh', 'gc', 'gl', 'gf']) // visible equipment sent by other players
       if (Aether.items && Object.prototype.hasOwnProperty.call(Aether.items, look[key])) clean[key] = look[key];
+    if (Aether.classes && Object.prototype.hasOwnProperty.call(Aether.classes, look.cls)) clean.cls = look.cls;
     return clean;
   },
 

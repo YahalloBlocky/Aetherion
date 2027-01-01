@@ -20,6 +20,9 @@
   add('fang_sword', 'Fangbite Sword', 'weapon', 'rare', 90, 'Goblin fangs set in steel.', { weapon: 'sword', level: 5, stats: { atk: 9, tec: 2 } });
   add('thorn_spear', 'Thornspire', 'weapon', 'epic', 300, 'A crest sharpened into a lance.', { weapon: 'spear', level: 10, stats: { atk: 16, def: 3 } });
 
+  add('leather_gloves', 'Leather Gloves', 'hands', 'common', 7, 'Better grip.', { stats: { def: 1, tec: 2 }, color: '#8a5a34' });
+  add('iron_gloves', 'Iron Gloves', 'hands', 'uncommon', 40, 'Knuckles of plate.', { level: 8, stats: { def: 4, atk: 2 }, color: '#aeb6c8' });
+  add('dawn_gloves', 'Dawn Gloves', 'hands', 'rare', 180, 'Warm to wear.', { level: 20, stats: { def: 7, atk: 4, tec: 4 }, color: '#f2cf6a' });
   add('leather_cap', 'Leather Cap', 'head', 'common', 8, 'Simple protection.', { stats: { def: 2 }, color: '#8a5a34' });
   add('padded_vest', 'Padded Vest', 'chest', 'uncommon', 20, 'Quilted cloth.', { stats: { def: 4, hp: 15 }, color: '#8d8f9b' });
   add('pelt_legs', 'Pelt Leggings', 'legs', 'uncommon', 24, 'Warm ashmane fur.', { level: 4, stats: { def: 3, agi: 2 }, color: '#6e6a78' });

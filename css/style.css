@@ -167,9 +167,6 @@ button.on{background:linear-gradient(180deg,#e0ad4a,#a86f22)}
 body.no-map :is(#map-box,#tracker){display:none}
 body:not(.in-game) #parry-btn{display:none}
 #layout{position:fixed;inset:0;z-index:6;touch-action:none;background:#0008}
-#layout-bar{position:fixed;left:50%;top:calc(8px + env(safe-area-inset-top));transform:translateX(-50%);z-index:8;display:flex;gap:8px;align-items:center;background:#2a1612;border:2px solid var(--frame);border-radius:10px;padding:8px;font:12px system-ui,sans-serif;width:max-content;max-width:94vw;flex-wrap:wrap;justify-content:center}
-body.editing .act{z-index:5;outline:2px dashed #ffd76a;opacity:1}
-body.editing :is(#chat,#hint,#tracker,#talk-btn){display:none}
 /* class picker */
 .screen .panel.classes{max-width:640px;gap:8px}
 #class-list{display:grid;grid-template-columns:repeat(4,1fr);gap:6px}
@@ -220,7 +217,6 @@ body.in-game:not(.playing) :is(.act,.stick,#map-box,#tracker,#talk-btn,#chat,#me
 /* Cancel can be moved in Settings */
 #cancel-zone.placed{left:auto;top:auto;transform:none;right:calc(var(--r) + env(safe-area-inset-right));bottom:calc(var(--b) + env(safe-area-inset-bottom))}
 #cancel-zone{z-index:2;white-space:nowrap}
-body.editing #cancel-zone{z-index:5;outline:2px dashed #ffd76a}
 /* ---- very short landscape screens (a phone inside another app) ---- */
 @media (orientation:landscape) and (max-height:360px){
   #title-tag{grid-template-columns:42px 118px;gap:1px 6px;padding:3px}
@@ -260,7 +256,7 @@ body:has(#chat-form:not([hidden])) :is(#map-box,#tracker){visibility:hidden}
 /* ---- conversations ---- */
 #talk{position:fixed;left:50%;bottom:max(8px,env(safe-area-inset-bottom));transform:translateX(-50%);z-index:4;width:min(680px,calc(100vw - 16px));max-height:calc(100vh - 20px);display:grid;grid-template-columns:auto minmax(0,1fr);gap:8px 10px;padding:10px;
   background:linear-gradient(180deg,#4a2820f7,#2a1512f7);border:2px solid var(--frame);border-radius:14px;box-shadow:inset 0 0 0 1px #1a0b09,0 4px 18px #000a;font:13px/1.5 system-ui,sans-serif}
-#talk img{width:76px;height:76px;border:2px solid #e2c56a;border-radius:12px;align-self:start}
+#talk-face{width:76px;height:76px;border:2px solid #e2c56a;border-radius:12px;align-self:start}
 #talk.plain{grid-template-columns:minmax(0,1fr)}
 #talk-words{display:flex;flex-direction:column;gap:3px;min-width:0;cursor:pointer}
 #talk-name{font-weight:bold;color:#ffd76a}#talk-name small{color:#e0c9a0;font-weight:normal;margin-left:6px}
@@ -271,7 +267,7 @@ body:has(#chat-form:not([hidden])) :is(#map-box,#tracker){visibility:hidden}
 #talk-choices button{flex:1 1 150px;text-align:left;padding:6px 10px;font:12px system-ui,sans-serif;border-radius:10px}
 #talk-choices button.quest{border-color:#e2c56a;color:#fff0c4}
 #talk-choices button.leave{flex:0 1 110px;text-align:center;opacity:.85}
-@media (max-height:360px){#talk{gap:5px 8px;padding:7px;font-size:12px}#talk img{width:56px;height:56px}#talk-line{min-height:2.6em}#talk-choices button{padding:4px 8px;flex-basis:135px}}
+@media (max-height:360px){#talk{gap:5px 8px;padding:7px;font-size:12px}#talk-face{width:56px;height:56px}#talk-line{min-height:2.6em}#talk-choices button{padding:4px 8px;flex-basis:135px}}
 body:has(#talk:not([hidden])) #toast{top:8px}
 /* messages sit at the bottom while a menu is open, so they cover less */
 body.in-game:not(.playing) #toast{top:auto;bottom:max(8px,env(safe-area-inset-bottom))}
@@ -414,3 +410,94 @@ body:not(.in-game) :is(#buffs,#party),body.editing :is(#buffs,#party){display:no
 /* the quest box must not reach the action buttons on a phone held sideways */
 @media (max-height:500px){#tracker{max-width:190px;max-height:58px;overflow:hidden}}
 @media (max-height:380px){#tracker{max-height:44px}}
+
+/* canvases always fill the window, so nothing can be left stretched after a resize */
+#game,#labels{position:fixed;left:0;top:0;width:100%;height:100%}
+/* player-adjusted controls */
+.stick{width:calc(112px * var(--k,1));height:calc(112px * var(--k,1));margin:calc(-56px * var(--k,1)) 0 0 calc(-56px * var(--k,1))}
+.stick i{left:calc(31px * var(--k,1));top:calc(31px * var(--k,1));width:calc(44px * var(--k,1));height:calc(44px * var(--k,1))}
+.stick.rest{opacity:.55}
+#map-box,#menu-btn{scale:var(--k,1);transform-origin:top right}
+#tracker,#toast{scale:var(--k,1);transform-origin:top center}
+#chat-btn{scale:var(--k,1);transform-origin:top left}
+#cancel-zone{scale:var(--k,1)}
+:is(#map-box,#menu-btn,#tracker,#toast,#chat-btn).moved{position:fixed!important;left:auto!important;top:auto!important;transform:none!important;margin:0;transform-origin:bottom right}
+.user-off{display:none!important}
+#full-btn{position:fixed;left:50%;bottom:calc(4px + env(safe-area-inset-bottom));transform:translateX(-50%);z-index:7;font-size:12px;padding:5px 12px;opacity:.85}
+#full-btn[hidden]{display:none}
+body.editing :is(#hint,#talk-btn){display:none}
+body.editing :is(.act,#cancel-zone){z-index:5;outline:2px dashed #ffd76a88}
+body.editing :is(#map-box,#menu-btn,#tracker,#chat,#toast){z-index:5}
+body.editing .stick{z-index:5}
+body.editing #tracker:empty{display:block}
+body.editing #tracker:empty::after{content:'Quest box'}
+#sel-mark{position:fixed;z-index:7;border:3px solid #7be0ff;border-radius:10px;pointer-events:none}
+#editor{position:fixed;left:50%;top:50%;transform:translate(-50%,-50%);z-index:8;width:min(330px,92vw);max-height:80vh;overflow:auto;background:#2a1612f2;border:2px solid var(--frame);border-radius:10px;padding:8px;display:flex;flex-direction:column;gap:6px;font:12px system-ui,sans-serif;color:#f4e6c8;touch-action:pan-y}
+#editor.low{top:6px;transform:translateX(-50%)}
+#editor .ed-row{display:flex;gap:6px}
+#editor .ed-row>*{flex:1;font-size:12px;padding:5px 4px;min-width:0}
+#editor .ed-row>[data-do=swap]{flex:0 0 36px}
+#editor select{background:#1a0b09;color:#f4e6c8;border:1px solid var(--frame);border-radius:6px;padding:5px}
+#ed-controls{display:flex;flex-direction:column;gap:4px}
+.slide{display:flex;align-items:center;gap:8px}
+.slide b{flex:0 0 40%;text-align:left}
+.slide input[type=range]{flex:1;min-width:0;accent-color:#e2b552;touch-action:pan-y}
+.slide output{flex:0 0 40px;text-align:right}
+.tick{display:flex;align-items:center;gap:8px}
+.tick input{width:20px;height:20px;accent-color:#e2b552}
+.sync{margin:0 0 4px;font-size:11px;opacity:.8}
+@media (max-height:420px){#editor{width:min(300px,60vw);max-height:96vh;font-size:11px;gap:4px;padding:6px}}
+#editor.left{left:6px;transform:translateY(-50%)}
+#editor.right{left:auto;right:6px;transform:translateY(-50%)}
+#editor.bottom{top:auto;bottom:6px;transform:translateX(-50%)}
+/* a compact window, so the world stays in view around it */
+#panel{inset:auto;left:50%;top:50%;transform:translate(-50%,-50%);width:min(800px,calc(100vw - 24px));height:min(540px,calc(100dvh - 20px));border-radius:12px}
+@media (orientation:landscape) and (max-height:500px){#panel{width:min(720px,90vw);height:calc(100dvh - 12px);padding:6px}}
+#menu{background:#0005}
+.inv{display:grid;grid-template-columns:auto minmax(0,1fr) minmax(150px,210px);gap:8px;align-items:start}
+.wear{display:grid;grid-template-columns:repeat(2,auto);gap:4px}
+.worn{display:flex;flex-direction:column;align-items:center}
+.worn small{font-size:8px;opacity:.7}
+.pack .slots{display:grid;grid-template-columns:repeat(auto-fill,minmax(40px,1fr));gap:3px}
+.inv .slot{width:100%;min-width:0;height:auto;aspect-ratio:1;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}
+.wear .slot{width:42px;height:42px}
+.inv .slot.over,.trash.over{box-shadow:0 0 0 2px #7be0ff}
+.trash{border:2px dashed #a5525c;border-radius:8px;padding:5px;text-align:center;font-size:10px;opacity:.75}
+.inv>.detail{position:sticky;top:0}
+.filters button{padding:3px 7px;font-size:11px}
+.ghost{position:fixed;width:44px;height:44px;margin:-34px 0 0 -22px;pointer-events:none;z-index:20;filter:drop-shadow(0 3px 4px #000)}
+#tip{position:fixed;z-index:21;max-width:220px;pointer-events:none;background:#1c0e0bf7;border:2px solid var(--frame);border-radius:8px;padding:6px 8px;display:flex;flex-direction:column;gap:2px;font:11px/1.35 system-ui,sans-serif;color:#f4e6c8}
+#tip[hidden]{display:none}
+#tip small{text-transform:capitalize;opacity:.75}
+@media (max-width:620px){.inv{grid-template-columns:1fr}.wear{grid-template-columns:repeat(7,1fr)}.wear .slot{width:100%;height:auto}.inv>.detail{position:static;order:-1}}
+#talk-face[hidden]{display:none}
+
+/* zoom buttons beside the minimap */
+#zoom{position:fixed;z-index:6;display:flex;gap:6px}
+#zoom[hidden]{display:none}
+#zoom button{width:36px;height:36px;padding:0;margin:0;min-height:0;font:bold 20px/1 sans-serif;color:#ffe9b0;background:#2a1a12cc;border:2px solid #c9a050;border-radius:8px;touch-action:none}
+
+/* many appearance choices: the list scrolls on its own */
+#options{overflow-y:auto;max-height:calc(100vh - 110px);max-height:calc(100dvh - 110px);touch-action:pan-y;padding-right:4px}
+#options .option{flex:none}
+
+/* ---- feedback and transitions ---- */
+button, .act { transition: scale .09s ease-out, filter .12s ease-out; }
+button.pressed, .act.pressed { scale: .91; filter: brightness(1.4); }
+.act.ready { animation: ready-flash .5s ease-out; }
+@keyframes ready-flash { 0% { box-shadow: 0 0 0 0 #fff3a8; filter: brightness(2); } 100% { box-shadow: 0 0 0 14px #fff3a800; } }
+.screen .panel { animation: panel-in .18s ease-out; }
+@keyframes panel-in { from { opacity: 0; scale: .96; } to { opacity: 1; scale: 1; } }
+@media (hover: hover) { button:hover { filter: brightness(1.15); } }
+#area-fade { position: fixed; inset: 0; background: #07060c; pointer-events: none; opacity: 0; z-index: 4; }
+#area-fade.go { animation: area-fade .4s ease-out; }
+@keyframes area-fade { from { opacity: 1; } to { opacity: 0; } }
+@media (prefers-reduced-motion: reduce) { .screen .panel, .act.ready { animation: none; } }
+
+/* ---- village picture look: slate panels, silver edges, round blue-gray buttons ---- */
+#status,#map-box,#tracker,#chat-box,#buffs>*,#party>*{background:rgba(34,42,58,.93)!important;border-color:#7b8598!important;color:#fff!important}
+#status,#map-box,#tracker,#chat-box{border-width:3px!important;border-style:solid!important;border-radius:12px!important;box-shadow:0 2px 0 #10141f!important}
+#tracker b,#tracker strong,#tracker h4{color:#ffd257!important}
+#portrait{background:#222a3a!important;border-color:#aeb7c8!important}
+#menu-btn,#chat-btn,#zoom-in,#zoom-out{background:#2d374a!important;border:3px solid #7b8598!important;color:#fff!important}
+#menu-btn{min-width:56px}

@@ -13,7 +13,7 @@
     dorn: npc('Dorn', 'Blacksmith', look('#2a2533', 'shaved', '#2c2a38', 'vest', 'headband', '#c0353b', '#a86d46'), ['Bring me parts from the wilds and I will make something of them.'], { smith: ['fang_sword', 'ash_boots', 'ore_blade'] }),
     scholar: npc('Ilo', 'Scholar', look('#d3d6e2', 'short', '#e8e4da', 'coat', 'glasses', '#2f55a8'), ['The Guardians did not die. Something called them, and they answered.']),
     sela: npc('Sela', 'Ranger', look('#3f8a5a', 'ponytail', '#3f8a5a', 'coat', 'scarf', '#d29b35', '#dca070'), ['The forest has been humming at night. The ruins south of Greenfield woke up.']),
-    orin: npc('Orin', 'General Store', look('#73432b', 'short', '#d29b35', 'vest'), ['Trade is slow with goblins on the road.'], { shop: ['potion', 'ether', 'leather_cap'] }),
+    orin: npc('Orin', 'General Store', look('#73432b', 'short', '#d29b35', 'vest'), ['Trade is slow with goblins on the road.'], { shop: ['potion', 'ether', 'leather_cap', 'leather_gloves'] }),
     mira: npc('Mira', 'Innkeeper', look('#2a2533', 'long', '#2f55a8'), ['Elderwood beds are stuffed with moss. You will sleep well.'], { inn: true }),
     fenn: npc('Fenn', 'Woodcutter', look('#cf6430', 'spiky', '#6e4f35', 'vest'), ['I saw a stag with antlers of blue light. It looked at me as if it knew my name.']),
     brakka: npc('Brakka', 'Master Smith', look('#cf6430', 'long', '#2c2a38', 'vest', 'headband'), ['Stonehelm steel. Ore from the mines, muscle from me.'], { smith: ['ore_blade', 'pelt_legs', 'stone_ring'] }),

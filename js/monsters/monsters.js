@@ -41,6 +41,8 @@ Aether.monsters = {
   },
   die(m) {
     m.state = 'dead'; m.hp = 0;
+    Aether.vfx.burst(m.x, m.y - 8, 'smoke', m.t.boss ? 3 : 1);
+    if (m.t.boss) { Aether.vfx.burst(m.x, m.y - 16, 'level', 1.5); Aether.vfx.ring(m.x, m.y, '#ffe14d', 130); Aether.combat.shake = 0.5; }
     if (m.mine) { Aether.audio.play('kill'); Aether.audio.cry(m.type, m.t.boss); }
     if (m.t.boss && m.mine) Aether.audio.fanfare('victory', 8);
     m.down = this.respawnTime(m);
@@ -102,7 +104,7 @@ Aether.monsters = {
       if (m.state !== 'dead') {
         this.react(m, dt, player);
         if (m.t.boss) { // the second half of a boss fight announces itself, once
-          if (m.hp < m.maxHp / 2 && !m.phased) { m.phased = true; Aether.audio.play('phase', 3); Aether.journal.toast(m.t.name + ' grows furious!'); }
+          if (m.hp < m.maxHp / 2 && !m.phased) { m.phased = true; Aether.audio.play('phase', 3); Aether.vfx.ring(m.x, m.y, '#ff5a4a', 120); Aether.vfx.burst(m.x, m.y - 14, 'fire', 2.5); Aether.combat.shake = 0.4; Aether.journal.toast(m.t.name + ' grows furious!'); }
           else if (m.hp >= m.maxHp) m.phased = false;
         }
         if (Math.hypot(player.x - m.x, player.y - m.y) < 150 && !m.counted) { m.counted = true; Aether.journal.beast(m.type, 's'); }
@@ -310,6 +312,8 @@ Aether.monsters = {
     const size = m.t.size || 1;
     oval(g, '#0004', m.x, m.y - 1, m.r + 1, m.r * 0.32);
     g.save(); g.translate(Math.round(m.x * 2) / 2, Math.round(m.y * 2) / 2); g.scale(flip * size, size);
+    if (m.hurt > 0) { g.translate(-Math.abs(m.hurt) * 14, 0); g.scale(1 + m.hurt * 0.8, 1 - m.hurt * 0.8); } // flinch
+    Aether.motion.monster(g, m);
     const bob = Math.round(Math.sin(t * 4) * 2) / 2;
     if (m.t.ambush && (m.state === 'idle' || m.state === 'wander')) g.globalAlpha = 0.3; // half hidden until it strikes
     if (m.t.body) Aether.bodies.draw(g, m, t, bob);

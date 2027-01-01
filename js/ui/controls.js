@@ -105,6 +105,7 @@ Aether.controls = {
   },
 
   clear() {
+    this.waiting = null; this.attackUntil = 0;
     this.aim = null; this.attackPointer = null; this.attackAngle = null;
     this.mouseAttack = false; this.pressed = false; this.released = [];
     this.blockHeld = false; this.parryPressed = false;
@@ -128,11 +129,19 @@ Aether.controls = {
   update(player, mousePoint) {
     const combat = Aether.combat;
     if (this.parryPressed) { this.parryPressed = false; combat.startParry(player); }
-    for (const cast of this.released.splice(0)) {
-      const a = this.resolve(cast, player, mousePoint);
-      combat.useSkill(player, a.id, a.angle, a.distance);
+    // A press that comes a moment too early is remembered, not thrown away.
+    const now = performance.now();
+    for (const cast of this.released.splice(0)) this.waiting = { a: this.resolve(cast, player, mousePoint), until: now + 300 };
+    if (this.waiting) {
+      const { a, until } = this.waiting;
+      if (combat.useSkill(player, a.id, a.angle, a.distance) || now > until) this.waiting = null;
     }
-    if (this.attackPointer !== null || this.mouseAttack || this.pressed) combat.attack(player);
+    if (this.pressed) this.attackUntil = now + 250;
+    if (this.attackPointer !== null || this.mouseAttack || now < (this.attackUntil || 0)) {
+      const ready = combat.attackWait <= 0;
+      combat.attack(player);
+      if (ready && combat.attackWait > 0) this.attackUntil = 0;
+    }
     this.pressed = false;
   },
 

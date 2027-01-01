@@ -41,12 +41,13 @@ Aether.Player = class {
     // Melee skills swing your weapon; spells and shouts use the casting pose.
     const type = name === 'parry' ? 'parry' : Aether.weapons[name] ? name : skill && (skill.shape === 'arc' || skill.shape === 'line') && !skill.magic ? this.weaponType : 'cast';
     this.combo = finisher ? 0 : (this.combo || 0) + 1;
-    this.action = { type, angle, t: 0, time: type === 'cast' ? 0.35 : type === 'parry' ? 0.22 : skill ? 0.3 : finisher ? 0.28 : 0.18, finisher, flip: this.combo % 2 ? 1 : -1 };
+    this.action = { type, angle, t: 0, time: type === 'cast' ? 0.42 : type === 'parry' ? 0.22 : skill ? 0.36 : finisher ? 0.34 : 0.26, finisher, flip: this.combo % 2 ? 1 : -1 };
     // Punches always take turns, finisher included.
     if (type === 'fists' || type === 'gauntlets') this.action.flip = this.hand = this.hand === 1 ? -1 : 1;
   }
 
   animate(dt) {
+    this.hurtT = Math.max(0, (this.hurtT || 0) - dt);
     if (this.action && (this.action.t += dt) >= this.action.time) this.action = null;
   }
 
@@ -84,8 +85,8 @@ Aether.Player = class {
   }
 
   startDodge(move) {
-    if (this.cooldownLeft > 0 || this.jumpTime || this.stamina < Aether.config.DODGE_COST) return false;
-    this.stamina -= Aether.config.DODGE_COST; this.tired = 0.8;
+    if (this.cooldownLeft > 0 || this.jumpTime || this.stamina < (this.dodgeCost || Aether.config.DODGE_COST)) return false;
+    this.stamina -= this.dodgeCost || Aether.config.DODGE_COST; this.tired = 0.8;
     if (this === Aether.debug.player) Aether.audio.play('dodge');
     // Dodge where you are moving; if standing still, dodge where you aim.
     const length = Math.hypot(move.x, move.y);
@@ -149,24 +150,160 @@ Aether.Player = class {
     if (dx) this.vx = 0; else this.vy = 0;
   }
 
+  // Which way the body is turned, including the four diagonals.
+  heading() {
+    // While striking, face the target; otherwise face where you aim or move.
+    const angle = this.action ? this.action.angle : this.aim;
+    const c = Math.cos(angle), s = Math.sin(angle);
+    const diagonal = Math.abs(c) > 0.38 && Math.abs(s) > 0.38 ? (c > 0 ? 1 : -1) : 0;
+    const dir = diagonal ? (s > 0 ? 'down' : 'up') : Math.abs(c) > Math.abs(s) ? (c > 0 ? 'right' : 'left') : (s > 0 ? 'down' : 'up');
+    // The painted attack pictures face sideways, so they are only used near level.
+    return { dir, diagonal, c, s, flat: Math.abs(s) < 0.87 };
+  }
+
+  // Everything about how the character looks this instant.
+  pose(z) {
+    const A = Aether.heroArt, sheet = this.sheet, cls = A.of(sheet.look), a = this.action, now = performance.now();
+    if (!cls) return null;
+    const type = this.weaponType || 'fists', native = A.native(cls, type), set = Aether.heroFrames[cls];
+    const head = this.heading(), side = head.c < 0, flat = head.flat;
+    const body = (walking, i, run) => head.diagonal && !flat && head.s < 0 ? A.quarter(sheet, cls, head.s < 0, walking, i, head.diagonal) :
+      A.move(sheet, cls, head.dir, walking ? 'walk' : 'idle', i, run);
+    const sheetPose = (name, k, flip) => A.frame(sheet, cls, name, Math.min(set.a[name].length - 1, Math.floor(Math.max(0, k) * set.a[name].length)), !!flip);
+    const p = { image: null, weapon: true, dir: head.dir, head, dy: 0, sx: 1, sy: 1, skew: 0, swing: 0, state: 'idle', k: 0, frame: 0 };
+    const stand = () => head.diagonal ? A.quarter(sheet, cls, head.s < 0, false, Math.floor(now / 280) % 4, head.diagonal) : A.move(sheet, cls, head.dir, 'idle', Math.floor(now / 280) % 4);
+    if (this.alive === false) { p.image = sheetPose('dead', 0, side); p.weapon = false; p.state = 'dead'; return p; }
+    if (this.dodgeLeft > 0) {
+      p.state = 'dodge';
+      const k = 1 - this.dodgeLeft / Aether.config.DODGE_TIME;
+      const level = Math.abs(this.vx || 0) >= Math.abs(this.vy || 0);
+      if (native && level) { p.image = sheetPose('dodge', k, (this.vx || 0) < 0); p.weapon = false; }
+      else { p.image = body(true, 1, true); p.sy = 0.85; p.skew = (this.vx || 0) < 0 ? 0.25 : -0.25; }
+      return p;
+    }
+    if (a) {
+      const k = p.k = Math.min(0.999, a.t / a.time);
+      if (a.type === 'parry') {
+        p.state = 'parry';
+        if (native && flat) { p.image = sheetPose('guard', k, side); p.weapon = false; } else p.image = stand();
+        return p;
+      }
+      if (a.type === 'cast') {
+        p.state = 'cast';
+        if (native && flat) { p.image = sheetPose('cast', k, side); p.weapon = false; }
+        else { p.image = stand(); p.dy = -Math.sin(k * Math.PI) * 2.5; p.sy = 1 + Math.sin(k * Math.PI) * 0.05; }
+        return p;
+      }
+      p.state = 'attack';
+      if (native && flat) { p.image = sheetPose(a.finisher ? 'skill' : 'attack', k, side); p.weapon = false; }
+      else {
+        // Wind up, step through, recover: seen from the front or back.
+        const strike = k > 0.22 && k < 0.7;
+        p.image = body(strike, 1, true);
+        p.sy = k < 0.22 ? 1 + k * 0.2 : strike ? (head.s > 0 ? 0.93 : 1.07) : 1;
+        p.skew = -head.c * Math.sin(k * Math.PI) * 0.12;
+        p.painted = false;
+      }
+      return p;
+    }
+    if (this === Aether.debug.player && Aether.combat.blocking) {
+      p.state = 'guard';
+      if (native && flat) { p.image = sheetPose('guard', 0.99, side); p.weapon = false; } else { p.image = stand(); p.sy = 0.96; }
+      return p;
+    }
+    if (this.hurtT > 0 && native && flat) { p.image = sheetPose('hurt', 0, side); p.weapon = false; p.state = 'hurt'; return p; }
+    const speed = Math.hypot(this.vx || 0, this.vy || 0), moving = !!this.walkDistance || !!z;
+    const run = this.remoteRun || speed > Aether.config.RUN_SPEED * 0.72;
+    const quarter = (walking, i) => A.quarter(sheet, cls, head.s < 0, walking, i, head.diagonal);
+    if (!moving) { // breathing
+      p.image = head.diagonal ? quarter(false, Math.floor(now / 280) % 4) : stand(); p.sy = 1 + Math.sin(now / 420) * 0.015; p.sx = 2 - p.sy - (1 - p.sy) * 0.5;
+    } else {
+      p.state = run ? 'run' : 'walk';
+      p.frame = z ? 2 : Math.floor(this.walkDistance / (run ? 11 : 8)) % 4;
+      p.image = head.diagonal ? quarter(true, p.frame) : A.move(sheet, cls, head.dir, 'walk', p.frame, run);
+      p.dy = z ? 0 : -[0, 1, 0, 1][p.frame] * (run ? 1 : 0.5);
+      p.swing = [1, 0, -1, 0][p.frame];
+      if (run && !head.diagonal && (head.dir === 'left' || head.dir === 'right')) p.skew = head.dir === 'right' ? -0.07 : 0.07; // lean into the run
+    }
+    return p;
+  }
+
+  // The puppet hero: what he is doing this instant.
+  rigState(z) {
+    const a = this.action, type = this.weaponType || 'fists', now = performance.now();
+    const speed = Math.hypot(this.vx || 0, this.vy || 0);
+    const gear = key => Aether.items && Aether.items[this.sheet.look[key]];
+    const s = { t: now / 1000, weapon: type, aim: a ? a.angle : this.aim, moving: !!this.walkDistance, phase: (this.walkDistance || 0) * Math.PI / 15,
+      run: this.remoteRun || speed > Aether.config.RUN_SPEED * 0.72, air: z, rising: z > (this.lastZ || 0),
+      both: type === 'daggers' || type === 'gauntlets', helm: gear('gh') && (gear('gh').color || '#d9a441'), chest: gear('gc') && (gear('gc').color || '#aab4cc') };
+    this.lastZ = z;
+    if (z > 1) this.wasAir = true; else if (this.wasAir) { this.wasAir = false; this.landedAt = now; }
+    const landed = (now - (this.landedAt || -1000)) / 180;
+    if (landed < 1) s.land = landed;
+    if (this.alive === false) { s.action = 'dead'; s.k = 1; }
+    else if (this.dodgeLeft > 0) { s.action = 'dodge'; s.k = 1 - this.dodgeLeft / Aether.config.DODGE_TIME; if (this.vx || this.vy) s.aim = Math.atan2(this.vy, this.vx); }
+    else if (a) {
+      s.k = Math.min(0.999, a.t / a.time); s.action = a.type === 'cast' || a.type === 'parry' ? a.type : a.finisher ? 'skill' : 'attack';
+      s.swing = a.flip; s.thrust = ['spear', 'fists', 'gauntlets', 'daggers', 'bow', 'crossbow', 'spellbook'].includes(type);
+      if (type === 'fists' || type === 'gauntlets') s.hand = a.flip;
+    } else if (this === Aether.debug.player && Aether.combat.blocking) { s.action = 'parry'; s.k = 0.5; }
+    else if (this.hurtT > 0) { s.action = 'hurt'; s.k = 1 - this.hurtT / 0.3; }
+    else if (now < this.cheerUntil && !s.moving && !z) { s.action = 'cheer'; s.k = 1 - (this.cheerUntil - now) / 1400; }
+    return s;
+  }
+
+  drawPuppet(g, x, y, z) {
+    const A = Aether.heroArt, a = this.action, type = this.weaponType || 'fists', k = a ? Math.min(1, a.t / a.time) : 0;
+    const s = this.rigState(z);
+    const held = (cx, hx, hy, angle, side, unit) => {
+      if (type === 'fists' || s.action === 'dodge' || s.action === 'dead') return;
+      const low = side < 0 ? 2.05 : 1.1;
+      const rest = { spear: -1.45, staff: -1.5, bow: 0, spellbook: 0, bulwark: 0, crossbow: 1.4, greatsword: side < 0 ? -2 : -1.15, gauntlets: 1.57 }[type];
+      cx.save(); cx.translate(hx, hy); cx.scale(1 / unit, 1 / unit);
+      Aether.heldArt.draw(cx, type, 0, 0, angle !== null ? angle : rest === undefined ? low : rest, type === 'gauntlets' ? 0.8 : 1);
+      cx.restore();
+    };
+    for (const ghost of this.trail) {
+      g.globalAlpha = Math.min(0.35, ghost.life * 2);
+      A.live(g, this.sheet, ghost.x, ghost.y, { ...s, action: null }, {});
+    }
+    g.globalAlpha = 1;
+    g.fillStyle = 'rgba(10,6,30,0.3)';
+    g.beginPath(); g.ellipse(x, y - 0.5, 10 - z * 0.15, 3.4 - z * 0.05, 0, 0, 6.29); g.fill();
+    if (a && a.type === 'cast') this.magicCircle(g, x, y, k);
+    g.save();
+    if (this.hurtT > 0) g.filter = 'brightness(1.6) sepia(1) saturate(4) hue-rotate(-40deg)';
+    A.live(g, this.sheet, x, y - z, s, this.memory || (this.memory = {}), held);
+    g.restore();
+    if (a && a.type !== 'cast') this.drawSwing(g, null, x + Math.cos(a.angle) * 3, y - z, k);
+  }
+
   draw(g, x, y, z = 0) {
-    const S = Aether.sprites, a = this.action, now = performance.now();
-    const facing = this.facing;
-    const attacking = a && a.type !== 'cast';
-    const anim = z || this.walkDistance ? 'walk' : 'idle';
-    const frame = z ? 2 : this.walkDistance ? Math.floor(this.walkDistance / 5.5) % S.WALK : Math.floor(now / 280) % S.IDLE;
-    const fists = attacking && (a.type === 'fists' || a.type === 'gauntlets');
-    const image = S.get(this.sheet, facing, anim, frame, fists ? 'both' : attacking);
+    if (Aether.heroArt.of(this.sheet.look) === 'village') return this.drawPuppet(g, x, y, z);
+    const S = Aether.sprites, a = this.action;
+    const p = this.pose(z);
     const k = a ? Math.min(1, a.t / a.time) : 0;
+    const striking = a && a.type !== 'cast' && a.type !== 'parry';
     let dx = 0, dy = 0;
-    if (attacking) { // step into the hit
-      const lunge = Math.sin(k * Math.PI) * (a.type === 'spear' ? 5 : 3);
-      dx = Math.cos(a.angle) * lunge; dy = Math.sin(a.angle) * lunge * 0.7;
+    if (striking && p) { // step into the hit; front and back views draw back first
+      const lunge = p.painted === false ? (k < 0.22 ? -2.5 * k / 0.22 : k < 0.5 ? -2.5 + 9 * (k - 0.22) / 0.28 : 6.5 * (1 - (k - 0.5) / 0.5))
+        : Math.sin(k * Math.PI) * (this.weaponType === 'spear' ? 5 : 3);
+      dx = Math.cos(a.angle) * lunge; dy = Math.sin(a.angle) * lunge * 0.8;
+    }
+    if (!p) return;
+    const now = performance.now();
+    if (z > 1) this.wasAir = true; else if (this.wasAir) { this.wasAir = false; this.landedAt = now; }
+    const landed = (now - (this.landedAt || -1000)) / 160; // knees give on landing
+    if (landed < 1) { const e = Math.sin(landed * Math.PI); p.sy *= 1 - 0.13 * e; p.sx *= 1 + 0.1 * e; }
+    if (striking && p.painted !== false) { // gather, then snap out
+      const coil = k < 0.22 ? Math.sin(k / 0.22 * Math.PI / 2) : Math.max(0, 1 - (k - 0.22) / 0.12);
+      const snap = k > 0.24 && k < 0.6 ? Math.sin((k - 0.24) / 0.36 * Math.PI) : 0;
+      p.sx *= 1 - 0.05 * coil + 0.07 * snap; p.sy *= 1 + 0.02 * coil - 0.04 * snap;
     }
 
     for (const ghost of this.trail) {                       // dodge: blue afterimages and speed lines
       g.globalAlpha = Math.min(0.6, ghost.life * 3);
-      S.place(g, image, ghost.x, ghost.y);
+      S.place(g, p.image, ghost.x, ghost.y);
       g.fillStyle = '#cfeaff';
       for (let i = 0; i < 3; i++) g.fillRect(ghost.x - 10 + i * 3, ghost.y - 28 + i * 9, 16 - i * 2, 0.7);
     }
@@ -175,82 +312,169 @@ Aether.Player = class {
     g.beginPath(); g.ellipse(x, y - 0.5, 9 - z * 0.15, 3 - z * 0.05, 0, 0, 6.29); g.fill();
 
     if (a && a.type === 'cast') this.magicCircle(g, x, y, k);
-    const behind = attacking && Math.sin(a.angle) < -0.3;
-    if (behind) this.drawAttack(g, x + dx, y + dy - z, k);
-    // Squash and stretch: lean into swings, stretch when jumping.
+    const fx = x + dx, fy = y + dy - z;
+    const behind = p.weapon && this.weaponBehind(p);
+    if (behind) this.drawHeld(g, p, fx, fy + p.dy, k);
     g.save();
-    g.translate(x + dx, y + dy - z);
-    if (attacking) g.rotate(Math.cos(a.angle) * Math.sin(k * Math.PI) * 0.14);
-    if (z) g.scale(0.96, 1.05);
-    S.place(g, image, 0, 0);
+    g.translate(fx, fy + p.dy);
+    g.transform(p.sx, 0, p.skew, z ? p.sy * 1.05 : p.sy, 0, 0);
+    if (this.hurtT > 0) g.filter = 'brightness(1.7) sepia(1) saturate(4) hue-rotate(-40deg)';
+    S.place(g, p.image, this.hurtT > 0 ? Math.sin(performance.now() / 18) * 1.2 : 0, 0);
+    g.filter = 'none';
+    if (p.state !== 'dead' && p.state !== 'dodge') this.drawArmor(g, p);
     g.restore();
-    if (attacking && !behind) this.drawAttack(g, x + dx, y + dy - z, k);
+    if (p.weapon && !behind) this.drawHeld(g, p, fx, fy + p.dy, k);
+    if (a && (a.type === 'parry' || (striking && p.weapon))) this.drawSwing(g, p, fx, fy, k);
   }
 
-  // The weapon arm during an attack: wind up, swing, follow through.
-  drawAttack(g, x, y, k) {
-    const S = Aether.sprites, a = this.action, col = S.colors(this.look);
-    if (a.type === 'fists' || a.type === 'gauntlets') return this.drawPunch(g, x, y, k);
-    const type = a.type === 'parry' ? this.weaponType : a.type;
-    const sx = x + (this.facing === 'left' ? -1 : this.facing === 'right' ? 1 : this.facing === 'up' ? -5 : 5), sy = y - 16;
-    const stab = type === 'spear' || type === 'daggers' || type === 'fists' || type === 'gauntlets';
-    const shoot = ['bow', 'staff', 'crossbow', 'spellbook'].includes(type);
-    const ease = t => 1 - (1 - t) ** 3;
-    let angle = a.angle, reach = 6, start = null;
-    if (a.type === 'parry') angle = a.angle - 1.25;
-    else if (stab) { reach = 4 + Math.sin(Math.min(1, k * 1.4) * Math.PI) * 9; angle += a.flip * 0.12; }
-    else if (shoot) reach = 7 - Math.sin(k * Math.PI) * 3;
-    else {
-      const wide = a.finisher ? 2.5 : 1.8;
-      start = a.angle - wide * a.flip;
-      angle = start + wide * 2 * a.flip * ease(Math.max(0, Math.min(1, (k - 0.12) / 0.55)));
+  weaponBehind(p) {
+    if (p.state === 'attack') return Math.sin(this.action.angle) < -0.35;
+    const t = this.weaponType; // carried behind the back while walking sideways
+    if ((p.dir === 'left' || p.dir === 'right') && p.state !== 'guard' && p.state !== 'parry' && ['sword', 'mace', 'axe', 'greatsword'].includes(t)) return true;
+    if (p.state === 'guard' || p.state === 'parry') return p.dir === 'up';
+    return p.dir === 'up';
+  }
+
+  // An arm from the shoulder to a hand, for the views the sheets have no drawing of.
+  drawArm(g, x1, y1, x2, y2) {
+    const look = this.sheet.look, cls = Aether.heroArt.of(look);
+    const sleeve = look.outfit && look.outfit[0] === '#' ? look.outfit :
+      { warrior: '#8d96ac', archer: '#4c7a4a', mage: '#3d5a96', assassin: '#4d3a6c', cleric: '#e8e0cc', lancer: '#5a7aa8', guardian: '#9aa6bc', fighter: '#c98a63' }[cls];
+    const skin = look.skin && look.skin[0] === '#' ? look.skin : '#eeb088';
+    g.save(); g.lineCap = 'round';
+    const elbow = [(x1 + x2) / 2 + (x1 - x2) * 0.04, (y1 + y2) / 2 + 1.4];
+    for (const [color, width] of [['#1a1224', 4], [sleeve, 2.8]]) {
+      g.strokeStyle = color; g.lineWidth = width; g.beginPath(); g.moveTo(x1, y1); g.lineTo(...elbow); g.lineTo(x2, y2); g.stroke();
     }
-    if (start !== null && k > 0.14) { // the bright smear left by the blade
-      const color = Aether.weapons[type] ? Aether.weapons[type].color : '#9fd0ff';
-      g.save(); g.globalCompositeOperation = 'lighter';
-      const long = type === 'mace' ? 24 : 29;
-      for (const [r, width, alpha, c] of [[long - 4, 11, 0.45, color], [long - 1, 4, 0.8, color], [long, 1.4, 0.9, '#ffffff']]) {
-        g.strokeStyle = c; g.lineWidth = width; g.globalAlpha = alpha * (1 - k * k); g.lineCap = 'round';
-        g.beginPath(); g.arc(sx, sy, r, start + (angle - start) * 0.25, angle, a.flip < 0); g.stroke();
-      }
-      g.restore();
-    }
-    const hx = sx + Math.cos(angle) * reach, hy = sy + Math.sin(angle) * reach;
-    S.limb(g, sx, sy, hx, hy, 3, col.sleeve);
-    g.save(); g.translate(hx, hy); g.rotate(angle);
-    if (type === 'fists' || type === 'gauntlets') g.translate(-7, 0);
-    S.weapon(g, type);
+    g.fillStyle = '#1a1224'; g.beginPath(); g.arc(x2, y2, 2.2, 0, 6.29); g.fill();
+    g.fillStyle = skin; g.beginPath(); g.arc(x2, y2, 1.6, 0, 6.29); g.fill();
     g.restore();
-    if (type !== 'fists' && type !== 'gauntlets') S.ball(g, hx, hy, 1.6, 1.6, this.look.skin, 0.8);
-    if (stab && k > 0.2 && k < 0.8) { // speed streaks on a thrust
-      g.save(); g.globalCompositeOperation = 'lighter'; g.globalAlpha = 0.7; g.strokeStyle = Aether.weapons[type].color; g.lineWidth = 1;
-      for (const off of [-3, 3]) { const px = -Math.sin(angle) * off, py = Math.cos(angle) * off; g.beginPath(); g.moveTo(hx + px, hy + py); g.lineTo(hx + px + Math.cos(angle) * 18, hy + py + Math.sin(angle) * 18); g.stroke(); }
-      g.restore();
+  }
+
+  // The hands and weapon of a strike or cast that has no painted picture.
+  drawStrike(g, p, x, y, k) {
+    const W = Aether.heldArt, type = this.weaponType || 'fists', a = this.action, angle0 = a.angle;
+    const c = Math.cos(angle0), s = Math.sin(angle0), cy = y - 15;
+    // Shoulders: the hand on the side of the swing does the work.
+    const shoulder = which => [x + which * 5.5, y - 17];
+    const main = a.flip * (s < 0 ? -1 : 1) > 0 ? 1 : -1;
+    if (p.state === 'cast') {
+      const lift = Math.sin(k * Math.PI);
+      const hand = [x + main * 6 + c * 5, cy - 3 - lift * 9];
+      this.drawArm(g, ...shoulder(main), ...hand);
+      return W.draw(g, type, ...hand, type === 'bulwark' || type === 'spellbook' ? 0 : -1.57 + c * 0.4);
+    }
+    const thrust = Math.sin(Math.min(1, Math.max(0, (k - 0.15) / 0.7)) * Math.PI);
+    const along = (reach, side = 0) => [x + c * reach - s * side, cy + s * reach * 0.85 + c * side * 0.6];
+    // Keep each hand on its own side of the body, so the arms never cross.
+    const own = (reach, who, gap) => along(reach, -who * gap * (s >= 0 ? 1 : -1));
+    if (Aether.weapons[type] && Aether.weapons[type].shape === 'shot') {
+      const grip = along(10 - thrust * 2);
+      this.drawArm(g, ...shoulder(1), ...grip);
+      this.drawArm(g, ...own(-1, -1, 5.5).map((v, i) => i ? v - 2 : v), ...along(5 - thrust * 3));
+      W.draw(g, type, ...grip, type === 'spellbook' ? 0 : angle0);
+      return;
+    }
+    if (type === 'fists' || type === 'gauntlets' || type === 'daggers') { // one hand out, one held back
+      const out = own(4 + thrust * 11, main, 3 - thrust * 2), back = own(2, -main, 6);
+      for (const [hand, who] of [[back, -main], [out, main]]) {
+        const from = shoulder(who); // only the forearm: the body already has arms
+        this.drawArm(g, from[0] + (hand[0] - from[0]) * 0.5, from[1] + (hand[1] - from[1]) * 0.5, ...hand);
+        if (type !== 'fists') W.draw(g, type, ...hand, angle0, hand === out ? 1.2 : 1);
+      }
+      return;
+    }
+    if (type === 'spear' || type === 'staff') {
+      const grip = along(2 + thrust * 10);
+      this.drawArm(g, ...shoulder(-main), ...own(thrust * 8 - 2, -main, 2));
+      this.drawArm(g, ...shoulder(main), ...grip);
+      return W.draw(g, type, ...grip, angle0);
+    }
+    const wide = a.finisher ? 1.5 : 1.1, t = 1 - (1 - Math.max(0, Math.min(1, (k - 0.1) / 0.6))) ** 3;
+    const angle = angle0 + (t * 2 - 1) * wide * a.flip;
+    const grip = [x + Math.cos(angle) * 8, cy + Math.sin(angle) * 6.5];
+    this.drawArm(g, ...shoulder(Math.cos(angle) >= 0 ? 1 : -1), ...grip);
+    W.draw(g, type, ...grip, angle);
+  }
+
+  // The held weapon: at the hip and hand while moving.
+  drawHeld(g, p, x, y, k) {
+    const W = Aether.heldArt, type = this.weaponType || 'fists';
+    const dir = p.dir, side = dir === 'left' || dir === 'right', s = dir === 'left' ? -1 : 1;
+    const both = type === 'daggers' || type === 'gauntlets';
+    const a = this.action;
+    if (a && (p.state === 'attack' || p.state === 'cast')) return this.drawStrike(g, p, x, y, k);
+    if (type === 'fists') return;
+    if (p.state === 'parry' || p.state === 'guard') {
+      const c = p.head.c, n = p.head.s, hx = x + c * 7, hy = y - 13 + n * 4;
+      this.drawArm(g, x - 5, y - 17, hx, hy);
+      return W.draw(g, type, hx, hy, type === 'bulwark' || type === 'spellbook' || type === 'bow' ? 0 : Math.atan2(n, c) - 1.45);
+    }
+    const sway = p.swing * 1.6;
+    // [hand x, hand y] for the main hand, and the off hand for pairs
+    const long = type === 'spear' || type === 'staff';
+    const hand = side ? [s * (long ? 7.5 : -2 + sway), long ? -10 : -11] : dir === 'down' ? [long ? -10 : -7.5, -11.5 + sway * 0.4] : [long ? 10 : 7.5, -11.5 + sway * 0.4];
+    const off = side ? [-s * (2 + sway), -12] : dir === 'down' ? [7.5, -11.5 - sway * 0.4] : [-7.5, -11.5 - sway * 0.4];
+    const down = side ? (s > 0 ? Math.PI - 0.9 : 0.9) : dir === 'down' ? 2.05 : 1.1;
+    const rest = {
+      sword: down, mace: down, axe: down, daggers: down, greatsword: side ? (s > 0 ? -2.25 : -0.9) : dir === 'down' ? -2 : -1.15,
+      spear: -1.57 + (side ? s * 0.18 : 0), staff: -1.57 + (side ? s * 0.12 : 0), bow: side ? (s > 0 ? 0.15 : Math.PI - 0.15) : 0,
+      crossbow: side ? (s > 0 ? 0.35 : Math.PI - 0.35) : 1.4, spellbook: 0, bulwark: 0, gauntlets: side ? (s > 0 ? 0 : Math.PI) : 1.57
+    }[type];
+    if (both) W.draw(g, type, x + off[0], y + off[1], type === 'daggers' ? Math.PI - rest : rest, type === 'gauntlets' ? 0.7 : side ? 0.85 : 1);
+    W.draw(g, type, x + hand[0], y + hand[1], rest, type === 'gauntlets' ? 0.75 : 1);
+  }
+
+  // Equipped armor that shows on top of the painted body.
+  drawArmor(g, p) {
+    const look = this.sheet.look, item = key => Aether.items && Aether.items[look[key]];
+    const head = item('gh'), chest = item('gc');
+    if (p.state === 'attack' || p.state === 'guard' || p.state === 'parry' || p.state === 'cast') return;
+    const side = p.dir === 'left' || p.dir === 'right', cls = Aether.heroArt.of(look);
+    if (head && cls !== 'guardian') { // a circlet in the helmet's color
+      g.fillStyle = head.color || '#d9a441';
+      g.fillRect(side ? -5 : -6, -30.2, side ? 10 : 12, 1.3);
+      if (p.dir !== 'up') { g.fillStyle = '#fff'; g.fillRect(p.dir === 'left' ? -5 : p.dir === 'right' ? 4 : -0.7, -30.2, 1.4, 1.3); }
+    }
+    if (chest) { // shoulder guards
+      g.fillStyle = '#1a1224';
+      for (const at of side ? [p.dir === 'left' ? 1 : -4] : [-7.8, 4.2]) g.fillRect(at, -18.6, 3.6, 3);
+      g.fillStyle = chest.color || '#aab4cc';
+      for (const at of side ? [p.dir === 'left' ? 1 : -4] : [-7.8, 4.2]) g.fillRect(at + 0.5, -18.2, 2.6, 2);
     }
   }
 
-  // Left, right, left: one fist strikes while the other guards.
-  drawPunch(g, x, y, k) {
-    const S = Aether.sprites, a = this.action, col = S.colors(this.look), mitts = a.type === 'gauntlets';
-    const side = this.facing === 'left' || this.facing === 'right';
-    const out = Math.sin(Math.min(1, k * 1.3) * Math.PI); // out and back
-    const cos = Math.cos(a.angle), sin = Math.sin(a.angle);
-    const arm = hand => {
-      const punching = hand === a.flip;
-      const sx = x + (side ? hand * 1.5 : hand * (this.facing === 'up' ? 10 : 7.5)), sy = y - 16 + (side ? hand * 1.2 : 0);
-      const reach = punching ? 5 + out * 13 : 4;
-      const hx = sx + cos * reach - (punching || side ? 0 : hand * 1.5), hy = sy + sin * reach + (punching ? 0 : 2);
-      S.limb(g, sx, sy, hx, hy, 3, col.sleeve);
-      if (mitts) { S.ball(g, hx, hy, 3.4, 3.3, "#c9d1e3"); S.ball(g, hx - 0.8, hy - 0.8, 0.8, 0.7, '#fff', 0); }
-      else S.ball(g, hx, hy, 2, 2, this.look.skin, 0.9);
-      if (punching && out > 0.5) { // impact streaks
-        g.save(); g.globalCompositeOperation = 'lighter'; g.globalAlpha = out; g.strokeStyle = Aether.weapons[a.type].color; g.lineWidth = 1.2;
-        for (const off of [-3.5, 0, 3.5]) { const px = -sin * off, py = cos * off; g.beginPath(); g.moveTo(hx + px - cos * 9, hy + py - sin * 9); g.lineTo(hx + px - cos * 3, hy + py - sin * 3); g.stroke(); }
-        g.beginPath(); g.arc(hx + cos * 2, hy + sin * 2, 3 + out * 2.5, a.angle - 1.1, a.angle + 1.1); g.stroke();
-        g.restore();
+  // The bright path a weapon leaves, shaped by the weapon.
+  drawSwing(g, p, x, y, k) {
+    const a = this.action, type = this.weaponType || 'fists', w = Aether.weapons[type];
+    if (!w) return;
+    const cx = x, cy = y - 15, fade = Math.max(0, 1 - k * k);
+    g.save(); g.globalCompositeOperation = 'lighter'; g.lineCap = 'round';
+    if (a.type === 'parry') {
+      g.strokeStyle = '#ffe9a8'; g.globalAlpha = fade; g.lineWidth = 2.5;
+      g.beginPath(); g.arc(cx, cy, 15, a.angle - 1.1, a.angle + 1.1); g.stroke();
+    } else if (w.shape === 'shot') {
+      if (k < 0.5) { g.globalAlpha = 1 - k * 2; g.fillStyle = w.color; g.beginPath(); g.arc(cx + Math.cos(a.angle) * 14, cy + Math.sin(a.angle) * 11, 2 + k * 8, 0, 6.29); g.fill(); }
+    } else if (type === 'spear' || type === 'gauntlets' || type === 'fists') {
+      g.strokeStyle = w.color; g.globalAlpha = fade * 0.8;
+      const reach = type === 'spear' ? 30 : 17, c = Math.cos(a.angle), s = Math.sin(a.angle);
+      for (const off of [-3, 0, 3]) { g.lineWidth = off ? 0.8 : 2.2; g.beginPath(); g.moveTo(cx + c * 8 - s * off, cy + s * 8 + c * off); g.lineTo(cx + c * reach * Math.min(1, k * 2.2) - s * off * 0.4, cy + s * reach * Math.min(1, k * 2.2) + c * off * 0.4); g.stroke(); }
+      if (k > 0.35) { g.lineWidth = 1.2; g.beginPath(); g.arc(cx + c * reach, cy + s * reach, 2 + k * 5, a.angle - 1.3, a.angle + 1.3); g.stroke(); }
+    } else if (k > 0.12) {
+      // A crescent out toward the target: thick in the middle, pointed at both ends.
+      const wide = a.finisher ? 1.5 : 1.1, t = 1 - (1 - Math.max(0, Math.min(1, (k - 0.12) / 0.5))) ** 3;
+      const from = a.angle - wide * a.flip, to = from + wide * 2 * a.flip * t;
+      const r = Math.min(24, Math.max(15, w.range * 0.6)), thick = type === 'daggers' ? 3.5 : 6;
+      const at = (angle, reach) => [cx + Math.cos(angle) * reach, cy + Math.sin(angle) * reach * 0.82];
+      for (const [color, size, alpha] of [[w.color, 1, 0.7], ['#ffffff', 0.45, 0.9]]) {
+        g.fillStyle = color; g.globalAlpha = alpha * Math.max(0, 1 - (k - 0.3) / 0.6);
+        g.beginPath();
+        for (let i = 0; i <= 14; i++) g[i ? 'lineTo' : 'moveTo'](...at(from + (to - from) * i / 14, r));
+        for (let i = 14; i >= 0; i--) g.lineTo(...at(from + (to - from) * i / 14, r - thick * size * Math.sin(Math.PI * i / 14)));
+        g.fill();
       }
-    };
-    arm(-a.flip); arm(a.flip); // the punching arm on top
+    }
+    g.restore();
   }
 
   // A glowing rune circle under the caster.

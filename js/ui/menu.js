@@ -12,11 +12,10 @@ Aether.menu = {
     document.getElementById('reset-btn').onclick = () => { onReset(); this.toggle(false); };
     document.getElementById('logout-btn').onclick = () => Aether.screens.logout();
     this.initWipe();
-    const full = document.getElementById('fullscreen-btn'), root = document.documentElement;
-    full.hidden = !root.requestFullscreen; // iPhone Safari does not offer this
+    const full = document.getElementById('fullscreen-btn');
+    full.hidden = !document.documentElement.requestFullscreen; // iPhone Safari does not offer this
     full.onclick = () => {
-      const change = document.fullscreenElement ? document.exitFullscreen() : root.requestFullscreen();
-      change.catch(() => { full.textContent = 'Fullscreen not available'; });
+      if (document.fullscreenElement) Aether.fullscreen.leave(); else Aether.fullscreen.enter();
       this.toggle(false);
     };
     for (const b of document.querySelectorAll('[data-open]'))
